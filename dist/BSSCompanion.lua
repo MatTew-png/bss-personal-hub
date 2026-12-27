@@ -2164,6 +2164,43 @@ local function dumpLiveSnapshot(copyToClip)
 			end
 		end
 
+		-- Beequip & Sticker live summary
+		local bqSummary = { caseCount = 0, equippedCount = 0, storageCount = 0, caseItems = {} }
+		pcall(function()
+			local bq = stats.Beequips
+			if type(bq) == "table" then
+				if type(bq.Case) == "table" then
+					for _, e in ipairs(bq.Case) do
+						if type(e) == "table" then
+							local f = e.File or e
+							if type(f) == "table" and f.T then
+								bqSummary.caseCount += 1
+								if e.Bee then bqSummary.equippedCount += 1 end
+								table.insert(bqSummary.caseItems, { t = f.T, q = tonumber(f.Q) or 0, equipped = (e.Bee ~= nil) })
+							end
+						end
+					end
+				end
+				if type(bq.Storage) == "table" then
+					bqSummary.storageCount = #bq.Storage
+				end
+			end
+		end)
+
+		local stkSummary = { bookCount = 0, inboxCount = 0, stackCount = 0 }
+		pcall(function()
+			local st = stats.Stickers
+			if type(st) == "table" then
+				if type(st.Book) == "table" then
+					for _ in pairs(st.Book) do stkSummary.bookCount += 1 end
+				end
+				if type(st.Inbox) == "table" then stkSummary.inboxCount = #st.Inbox end
+				if type(st.Stack) == "table" then
+					for _ in pairs(st.Stack) do stkSummary.stackCount += 1 end
+				end
+			end
+		end)
+
 		local snap = {
 			ts = os.time(),
 			user = LocalPlayer.Name,
@@ -2183,6 +2220,8 @@ local function dumpLiveSnapshot(copyToClip)
 			},
 			materials = mats,
 			codes = type(stats.Codes) == "table" and stats.Codes or {},
+			beequips = bqSummary,
+			stickers = stkSummary,
 			bees = cells,
 			activeQuests = questsOut,
 		}

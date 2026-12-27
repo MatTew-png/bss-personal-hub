@@ -11,6 +11,162 @@ local ATLAS_SOURCES = {
 	{ name = "fork-backup", url = "https://raw.githubusercontent.com/MatTew-png/atlasbss/main/script.lua" },
 }
 
+-- 0) Auto-provision optimal Atlas BSS preset ("auto_max") on first run BEFORE Atlas loads
+pcall(function()
+	if type(writefile) ~= "function" or type(makefolder) ~= "function" then return end
+	if type(isfolder) ~= "function" or not isfolder("atlas") then
+		makefolder("atlas")
+	end
+	local presetPath = "atlas/auto_max.json"
+	if type(isfile) ~= "function" or not isfile(presetPath) then
+		local HttpService = game:GetService("HttpService")
+		local Players = game:GetService("Players")
+		local lp = Players.LocalPlayer
+		local preset = {
+			-- Farming (Pine Tree + Bubble Mask + Convert)
+			field = "Pine Tree Forest",
+			autofarm = true,
+			face_bubbles = true,
+			face_gbubbles = true,
+			bubbles = true,
+			petals = true,
+			clouds = true,
+			coconuts = true,
+			showers = true,
+			combo = true,
+			precise = true,
+			precise_mark = true,
+			convert_honey = true,
+			convert_honey_at = 98,
+			convert_default_mask = "Bubble Mask",
+			badges_claim = true,
+			sprouts_enabled = true,
+			puffs_enabled = true,
+			-- Quests (ALL 13 NPCs + Event/Beesmas Quests)
+			quest_enabled = true,
+			quest_claim = {
+				["Bee Bear"] = true, ["Black Bear"] = true, ["Brown Bear"] = true,
+				["Bucko Bee"] = true, ["Dapper Bear"] = true, ["Honey Bee"] = true,
+				["Mother Bear"] = true, ["Onett"] = true, ["Panda Bear"] = true,
+				["Polar Bear"] = true, ["Riley Bee"] = true, ["Science Bear"] = true,
+				["Spirit Bear"] = true,
+			},
+			quest_xmas = true,
+			quest_xmas_prio = true,
+			quest_beebear = true,
+			quest_blackbear = true,
+			quest_motherbear = true,
+			quest_pandabear = true,
+			quest_sciencebear = true,
+			quest_dapperbear = true,
+			quest_onett = true,
+			quest_spiritbear = true,
+			quest_blackbear2 = true,
+			quest_brownbear = true,
+			quest_buckobee = true,
+			quest_rileybee = true,
+			quest_honeybee = true,
+			quest_polarbear = true,
+			quest_pollen = true,
+			quest_goo = true,
+			quest_mobs = true,
+			quest_rage_tokens = true,
+			quest_puffs = true,
+			quest_memory_match = true,
+			quest_toys = true,
+			quest_tools = true,
+			quest_planters = true,
+			quest_allowed_planters = {
+				["Plastic Planter"] = true, ["Candy Planter"] = true,
+				["Red Clay Planter"] = true, ["Blue Clay Planter"] = true,
+				["Tacky Planter"] = true, ["Pesticide Planter"] = true,
+			},
+			quest_best_blue_field = "Pine Tree Forest",
+			quest_best_red_field = "Pepper Patch",
+			quest_best_white_field = "Coconut Field",
+			quest_goo_method = "Gumdrops",
+			-- Toys, Beesmas Event Toys, All Dispensers, All 5 Memory Matches
+			toys_enabled = true,
+			toys_interrupt = true,
+			toys_int_wl = { Combat = true, Planters = true, Quests = true, Toys = true },
+			wealth_clock = true,
+			honeystorm = true,
+			sprout_summoner = true,
+			beesmas_feast = true,
+			candles = true,
+			gingerbread_house = true,
+			onett_lid_art = true,
+			samovar = true,
+			stockings = true,
+			snow_machine = true,
+			dispenser_blueberry = true,
+			dispenser_honey = true,
+			dispenser_strawberry = true,
+			dispenser_treat = true,
+			dispenser_coconut = true,
+			dispenser_antpass = true,
+			dispenser_robopass = true,
+			dispenser_royaljelly = true,
+			dispenser_glue = true,
+			memorymatch_basic = true,
+			memorymatch_mega = true,
+			memorymatch_night = true,
+			memorymatch_extreme = true,
+			memorymatch_winter = true,
+			-- Planters (Nectar Blue)
+			planters_enabled = true,
+			planters_method = "Nectar",
+			planters_nectar_preset = "Blue",
+			planters_nectar_comforting = true,
+			planters_nectar_motivating = true,
+			planters_nectar_satisfying = true,
+			planters_nectar_harvest_after_time = true,
+			planters_nectar_time_to_harvest = 2,
+			planters_nectar_allowed_planters = {
+				["Plastic Planter"] = true, ["Candy Planter"] = true,
+				["Red Clay Planter"] = true, ["Blue Clay Planter"] = true,
+				["Tacky Planter"] = true, ["Pesticide Planter"] = true,
+			},
+			-- Combat (Safe bosses + mobs; Coconut Crab handled by Companion Smart Crab)
+			avoid_mobs = true,
+			aphid = true,
+			baby_love = true,
+			king_beetle = true,
+			tunnel_bear = true,
+			vicious = true,
+			mondo = true,
+			mondo_loot = true,
+			ladybug = true,
+			beetle = true,
+			spider = true,
+			mantis = true,
+			scorpion = true,
+			werewolf = true,
+			crab = false,
+			-- Settings
+			cannon = true,
+			jump_shortcuts = true,
+			glider = true,
+			auto_rejoin = true,
+		}
+		writefile(presetPath, HttpService:JSONEncode(preset))
+		local autoPath = "atlas/_autoload.json"
+		local map = {}
+		if type(readfile) == "function" and type(isfile) == "function" and isfile(autoPath) then
+			local okR, raw = pcall(readfile, autoPath)
+			if okR and type(raw) == "string" then
+				local okD, dec = pcall(HttpService.JSONDecode, HttpService, raw)
+				if okD and type(dec) == "table" then map = dec end
+			end
+		end
+		if lp then
+			map[tostring(lp.UserId)] = { "auto_max", lp.Name }
+			writefile(autoPath, HttpService:JSONEncode(map))
+		end
+		print("[BSS Personal Hub] Provisioned optimal Atlas preset: atlas/auto_max.json")
+	end
+end)
+
 local function fetchLatestSha()
 	local ok, body = pcall(function()
 		return game:HttpGet("https://api.github.com/repos/" .. REPO .. "/commits/main")

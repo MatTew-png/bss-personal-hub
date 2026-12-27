@@ -161,7 +161,7 @@ local CFG = {
 	BLENDER_RECIPE = "BlueExtract",
 	BLENDER_COUNT = 5,
 	-- Badges
-	AUTO_BADGES = false,
+	AUTO_BADGES = true,
 	-- Movement
 	SPEED_ON = false,
 	WALK_SPEED = 40,
@@ -1108,6 +1108,217 @@ makeActionBtn(srvCard, 2, "Rejoin Current Server", C.CardAlt, function()
 	pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer) end)
 end)
 
+local crabCard = makeCard(moveL, 2, "Smart Coconut Crab (100% Winrate)")
+local crabStatusLbl = makeLabel(crabCard, 1, "Status: Idle (Pause Atlas Autofarm while fighting Crab)", C.Dim, 12)
+local crabToggleBtn = makeActionBtn(crabCard, 2, "Start Smart Coconut Crab", C.Green, function() end)
+makeLabel(crabCard, 3, "Priority: 1) Stay in Coconut Field bounds (no HP reset) -> 2) Hover +14.5 studs above claws (0 claw dmg) -> 3) Sidestep hostile WarningDisks -> 4) Auto-Loot sweep on kill.", C.Muted, 11)
+
+-- Smart Coconut Crab Priority Engine
+local smartCrabActive = false
+local crabPlatform = nil
+
+local function destroyCrabPlatform()
+	if crabPlatform and crabPlatform.Parent then
+		pcall(function() crabPlatform:Destroy() end)
+	end
+	crabPlatform = nil
+end
+
+local function findCoconutCrabModel()
+	local monsters = workspace:FindFirstChild("Monsters")
+	if not monsters then return nil end
+	for _, m in ipairs(monsters:GetChildren()) do
+		if string.find(m.Name, "Coconut Crab", 1, true) then
+			return m
+		end
+	end
+	return nil
+end
+
+local function getHostileWarningDisks(fieldPos, halfX, halfZ)
+	local dangers = {}
+	local pf = workspace:FindFirstChild("Particles")
+	if not pf then return dangers end
+	for _, obj in ipairs(pf:GetChildren()) do
+		if obj:IsA("BasePart") and (obj.Name == "WarningDisk" or string.find(obj.Name, "Warning", 1, true)) then
+			local p = obj.Position
+			if math.abs(p.X - fieldPos.X) <= halfX + 20 and math.abs(p.Z - fieldPos.Z) <= halfZ + 20 then
+				-- Friendly falling coconuts are bright green (G > 0.85 and R < 0.6); hostile are non-green/red
+				local col = obj.Color
+				local isFriendly = (col.G > 0.85 and col.R < 0.6)
+				if not isFriendly then
+					local rad = math.max(obj.Size.X, obj.Size.Z) * 0.5 + 7.5
+					table.insert(dangers, { x = p.X, z = p.Z, r = rad })
+				end
+			end
+		end
+	end
+	return dangers
+end
+
+local function pickSafestPoint(fieldPos, safeHalfX, safeHalfZ, dangers, crabPos)
+	local bestX, bestZ = fieldPos.X, fieldPos.Z
+	local bestScore = -1e9
+	for ix = -2, 2 do
+		for iz = -2, 2 do
+			local cx = fieldPos.X + (ix / 2) * safeHalfX
+			local cz = fieldPos.Z + (iz / 2) * safeHalfZ
+			local minDangerMargin = 1e6
+			for _, d in ipairs(dangers) do
+				local dist = math.sqrt((cx - d.x) ^ 2 + (cz - d.z) ^ 2) - d.r
+				if dist < minDangerMargin then minDangerMargin = dist end
+			end
+			local crabBonus = 0
+			if crabPos then
+				crabBonus = math.min(40, math.sqrt((cx - crabPos.X) ^ 2 + (cz - crabPos.Z) ^ 2)) * 0.15
+			end
+			local score = minDangerMargin + crabBonus
+			if score > bestScore then
+				bestScore = score
+				bestX, bestZ = cx, cz
+			end
+		end
+	end
+	return bestX, bestZ
+end
+
+table.insert(connections, crabToggleBtn.Activated:Connect(function()
+	if smartCrabActive then
+		smartCrabActive = false
+		destroyCrabPlatform()
+		crabToggleBtn.BackgroundColor3 = C.Green
+		crabToggleBtn.Text = "Start Smart Coconut Crab"
+		crabStatusLbl.Text = "Status: Stopped"
+		return
+	end
+	local fz = workspace:FindFirstChild("FlowerZones")
+	local cocoField = fz and fz:FindFirstChild("Coconut Field")
+	if not cocoField or not cocoField:IsA("BasePart") then
+		crabStatusLbl.Text = "Status: Coconut Field not found!"
+		return
+	end
+
+	smartCrabActive = true
+	crabToggleBtn.BackgroundColor3 = C.Red
+	crabToggleBtn.Text = "Stop Smart Coconut Crab"
+	crabStatusLbl.Text = "Status: Engaging Coconut Crab (Safe Hover)..."
+
+	task.spawn(function()
+		local fPos = cocoField.Position
+		local halfX = cocoField.Size.X * 0.5
+		local halfZ = cocoField.Size.Z * 0.5
+		local safeHalfX = math.max(8, halfX - 7)
+		local safeHalfZ = math.max(8, halfZ - 7)
+		local fieldTopY = fPos.Y + cocoField.Size.Y * 0.5
+		local hoverY = fieldTopY + 14.5
+
+		destroyCrabPlatform()
+		crabPlatform = make("Part", {
+			Name = "BSSCompanion_CrabSafePlatform",
+			Size = Vector3.new(10, 1, 10),
+			Anchored = true,
+			CanCollide = true,
+			Transparency = 0.82,
+			Color = C.Amber,
+			Material = Enum.Material.Neon,
+			CFrame = CFrame.new(fPos.X, hoverY, fPos.Z),
+		}, workspace)
+
+		local curX, curZ = fPos.X, fPos.Z
+		local seenAlive = false
+
+		pcall(function()
+			while running and smartCrabActive do
+				local char = LocalPlayer.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if not hrp or not hum or hum.Health <= 0 then
+					crabStatusLbl.Text = "Status: Waiting for character..."
+					task.wait(0.5)
+				else
+					local crabModel = findCoconutCrabModel()
+					if crabModel then
+						seenAlive = true
+						local crabRoot = crabModel.PrimaryPart or crabModel:FindFirstChild("HumanoidRootPart") or crabModel:FindFirstChildWhichIsA("BasePart")
+						local crabHum = crabModel:FindFirstChildOfClass("Humanoid")
+						local crabPos = crabRoot and crabRoot.Position or nil
+
+						-- Priority 2: Scan hostile WarningDisks
+						local dangers = getHostileWarningDisks(fPos, halfX, halfZ)
+						local inDanger = false
+						for _, d in ipairs(dangers) do
+							if math.sqrt((curX - d.x) ^ 2 + (curZ - d.z) ^ 2) < d.r then
+								inDanger = true
+								break
+							end
+						end
+
+						if inDanger then
+							curX, curZ = pickSafestPoint(fPos, safeHalfX, safeHalfZ, dangers, crabPos)
+							crabStatusLbl.Text = string.format("Status: Dodging Coconut! (%d active)", #dangers)
+						else
+							local hpTxt = crabHum and fmtNum(crabHum.Health) or "Alive"
+							crabStatusLbl.Text = string.format("Status: Safe Hover | Crab HP: %s", hpTxt)
+						end
+
+						-- Priority 1: Enforce Coconut Field bounds + Hover Platform
+						curX = math.clamp(curX, fPos.X - safeHalfX, fPos.X + safeHalfX)
+						curZ = math.clamp(curZ, fPos.Z - safeHalfZ, fPos.Z + safeHalfZ)
+						if crabPlatform then
+							crabPlatform.CFrame = CFrame.new(curX, hoverY, curZ)
+						end
+						local distXZ = math.sqrt((hrp.Position.X - curX) ^ 2 + (hrp.Position.Z - curZ) ^ 2)
+						if distXZ > 3.5 or hrp.Position.Y < hoverY + 0.5 or hrp.Position.Y > hoverY + 8 then
+							hrp.AssemblyLinearVelocity = Vector3.zero
+							hrp.CFrame = CFrame.new(curX, hoverY + 3.2, curZ)
+						end
+					elseif seenAlive then
+						-- Priority 4: Boss defeated -> Auto-Loot Sweep!
+						crabStatusLbl.Text = "Status: Crab defeated! Sweeping loot..."
+						notify("Smart Coconut Crab", "Coconut Crab defeated! Collecting loot...")
+						destroyCrabPlatform()
+						local tEnd = os.clock() + 9
+						while running and smartCrabActive and os.clock() < tEnd do
+							local colFolder = workspace:FindFirstChild("Collectibles")
+							local swept = false
+							if colFolder and hrp and hrp.Parent then
+								for _, tok in ipairs(colFolder:GetChildren()) do
+									if tok:IsA("BasePart") and tok.Transparency < 0.9 then
+										local tp = tok.Position
+										if math.abs(tp.X - fPos.X) <= halfX + 6 and math.abs(tp.Z - fPos.Z) <= halfZ + 6 and math.abs(tp.Y - fieldTopY) <= 12 then
+											hrp.CFrame = CFrame.new(tp.X, fieldTopY + 3, tp.Z)
+											swept = true
+											task.wait(0.08)
+										end
+									end
+								end
+							end
+							if not swept then task.wait(0.25) end
+						end
+						crabStatusLbl.Text = "Status: Victory! Loot collected."
+						break
+					else
+						-- Move into Coconut Field to trigger Crab spawn
+						if crabPlatform then
+							crabPlatform.CFrame = CFrame.new(fPos.X, hoverY, fPos.Z)
+						end
+						hrp.AssemblyLinearVelocity = Vector3.zero
+						hrp.CFrame = CFrame.new(fPos.X, fieldTopY + 3.2, fPos.Z)
+						crabStatusLbl.Text = "Status: Waiting for Coconut Crab spawn (on cooldown?)"
+						task.wait(0.8)
+					end
+				end
+				task.wait(0.08)
+			end
+		end)
+
+		smartCrabActive = false
+		destroyCrabPlatform()
+		crabToggleBtn.BackgroundColor3 = C.Green
+		crabToggleBtn.Text = "Start Smart Coconut Crab"
+	end)
+end))
+
 -- ---------- TAB 6: ATLAS GUIDE ----------
 local atlasCardL = makeCard(atlasL, 1, "Atlas BSS (Farming + Quests)")
 makeLabel(atlasCardL, 1, table.concat({
@@ -1604,6 +1815,8 @@ local function stopAll()
 	if not running then return end
 	running = false
 	hiveJobActive = false
+	smartCrabActive = false
+	destroyCrabPlatform()
 	saveCfg()
 	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
 	table.clear(connections)

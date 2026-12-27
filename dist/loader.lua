@@ -113,6 +113,15 @@ pcall(function()
 			memorymatch_night = true,
 			memorymatch_extreme = true,
 			memorymatch_winter = true,
+			-- Free Map Boosters ONLY (no Dice / Glitter spent)
+			boosters_enabled = true,
+			boosters_allowed = {
+				["Field Booster"] = true,
+				["Blue Field Booster"] = true,
+				["Red Field Booster"] = true,
+			},
+			boosters_min = 1,
+			boosters_wanted = 1,
 			-- Planters (Nectar Blue — strictly avoid Field Degradation)
 			planters_enabled = true,
 			planters_method = "Nectar",

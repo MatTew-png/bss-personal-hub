@@ -1092,7 +1092,67 @@ makeActionBtn(badgeCard, 2, "Collect All Ready Badges", C.Green, function()
 	end)
 	notify("Collect Badges", "Requested collection for all badges")
 end)
-makeLabel(badgeCard, 3, "Tip: Run Glue Dispenser, Memory Match, and Planters inside Atlas BSS alongside this.", C.Muted, 11)
+makeActionBtn(badgeCard, 3, "Redeem All Safe Promo Codes", C.Blue, function()
+	task.spawn(function()
+		local stats = getStats()
+		local used = (stats and type(stats.Codes) == "table") and stats.Codes or {}
+		local SAFE_CODES = { "BeesBuzz123", "38217", "Bopmaster", "Connoisseur", "Crawlers", "Roof", "Wax", "Nectar", "GumdropsForScience" }
+		local tried = 0
+		for _, code in ipairs(SAFE_CODES) do
+			local lc = string.lower(code)
+			if not used[code] and not used[lc] and not used[string.upper(code)] then
+				pcall(function() Events.ClientCall("PromoCodeEvent", code) end)
+				tried += 1
+				task.wait(0.35)
+			end
+		end
+		notify("Promo Codes", tried > 0 and ("Tried " .. tried .. " unredeemed safe codes!") or "All safe item/ticket codes already redeemed!")
+	end)
+end)
+makeActionBtn(badgeCard, 4, "Auto-Sort Best Beequips -> Case (Safe)", C.AmberDim, function()
+	task.spawn(function()
+		local stats = getStats()
+		local bq = stats and stats.Beequips
+		if type(bq) ~= "table" then
+			notify("Beequips", "Beequip data not loaded yet")
+			return
+		end
+		local movedOut, movedIn = 0, 0
+		-- 1) Move low-potential (<0.35) unequipped Beequips from Case to Storage
+		if type(bq.Case) == "table" then
+			for _, entry in ipairs(bq.Case) do
+				if type(entry) == "table" and not entry.Bee then
+					local f = entry.File or entry
+					if type(f) == "table" and type(f.IDs) == "table" and (tonumber(f.Q) or 0) < 0.35 then
+						pcall(function() Events.ClientCall("BeequipEvent", "Store", { BeequipIDs = f.IDs }) end)
+						movedOut += 1
+						task.wait(0.25)
+					end
+				end
+			end
+		end
+		-- 2) Sort Storage by highest Potential (Q) and move top ones into Case
+		if type(bq.Storage) == "table" then
+			local list = {}
+			for _, f in ipairs(bq.Storage) do
+				if type(f) == "table" and type(f.IDs) == "table" then
+					table.insert(list, f)
+				end
+			end
+			table.sort(list, function(a, b) return (tonumber(a.Q) or 0) > (tonumber(b.Q) or 0) end)
+			for _, f in ipairs(list) do
+				if movedIn >= 5 then break end
+				if (tonumber(f.Q) or 0) >= 0.35 then
+					local okM = pcall(function() Events.ClientCall("BeequipEvent", "MoveToCase", { BeequipIDs = f.IDs }) end)
+					if okM then movedIn += 1 end
+					task.wait(0.25)
+				end
+			end
+		end
+		notify("Beequips Sorted", string.format("Stored %d low-star, moved %d top Beequips to Case!", movedOut, movedIn))
+	end)
+end)
+makeLabel(badgeCard, 5, "Safe: Never deletes Beequips or spends Boost codes/Tickets.", C.Muted, 11)
 
 local directorCard = makeCard(shopR, 2, "Smart Auto-Director (Brain Upgrade)")
 makeSwitch(directorCard, 1, "Smart Auto-Mask (Blue/Red/White field)", function() return CFG.SMART_MASK end, function(v) CFG.SMART_MASK = v end)

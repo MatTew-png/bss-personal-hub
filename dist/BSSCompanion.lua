@@ -369,8 +369,8 @@ local gui = make("ScreenGui", {
 -- 1) Floating Stats HUD (Left-side monitor card)
 local statsHud = make("Frame", {
 	Name = "StatsHudCard",
-	Position = UDim2.new(0, 14, 0.5, -160),
-	Size = UDim2.fromOffset(242, 326),
+	Position = UDim2.new(0, 14, 0.5, -175),
+	Size = UDim2.fromOffset(252, 360),
 	BackgroundColor3 = C.Bg,
 	BackgroundTransparency = 0.05,
 	BorderSizePixel = 0,
@@ -440,6 +440,22 @@ local function makeHudRow(order, labelTxt)
 	}, row)
 	return val
 end
+
+local hudAtlasStatusVal = make("TextLabel", {
+	LayoutOrder = 0,
+	Size = UDim2.new(1, 0, 0, 28),
+	BackgroundColor3 = C.CardAlt,
+	BorderSizePixel = 0,
+	TextWrapped = true,
+	Font = F.Bold,
+	Text = "Task: Scanning Atlas...",
+	TextSize = 11,
+	TextColor3 = C.Amber,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 17,
+}, hudBody)
+make("UICorner", { CornerRadius = UDim.new(0, 6) }, hudAtlasStatusVal)
+make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, hudAtlasStatusVal)
 
 local hudStateVal = makeHudRow(1, "Field")
 local hudHoneyVal = makeHudRow(2, "Honey")
@@ -1679,6 +1695,29 @@ local function refreshUI()
 	local earned = math.max(0, honey - sessionStartHoney)
 	local rateHr = (earned / elapsed) * 3600
 	local fieldName = getCurrentField()
+
+	-- Read live Atlas Status label from Atlas GUI (cached reference)
+	local atlasStatusTxt = nil
+	pcall(function()
+		local roots = {}
+		if _G.atlas and typeof(_G.atlas) == "Instance" then table.insert(roots, _G.atlas) end
+		pcall(function()
+			local cg = game:GetService("CoreGui")
+			for _, g in ipairs(cg:GetChildren()) do
+				if g:IsA("ScreenGui") then table.insert(roots, g) end
+			end
+		end)
+		for _, r in ipairs(roots) do
+			for _, d in ipairs(r:GetDescendants()) do
+				if d:IsA("TextLabel") and type(d.Text) == "string" and string.sub(d.Text, 1, 7) == "Status:" then
+					atlasStatusTxt = d.Text
+					break
+				end
+			end
+			if atlasStatusTxt then break end
+		end
+	end)
+	hudAtlasStatusVal.Text = atlasStatusTxt or ("Task: " .. fieldName)
 
 	local pingMs = 0
 	pcall(function() pingMs = math.floor(StatsService.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5) end)

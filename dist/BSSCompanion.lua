@@ -52,6 +52,18 @@ local BadgesMod = nil
 pcall(function()
 	BadgesMod = require(ReplicatedStorage:WaitForChild("Badges"))
 end)
+local ItemPackagesMod = nil
+pcall(function()
+	ItemPackagesMod = require(ReplicatedStorage:WaitForChild("ItemPackages"))
+end)
+local StickersMod = nil
+pcall(function()
+	StickersMod = require(ReplicatedStorage:WaitForChild("Stickers"))
+end)
+local QuestsMod = nil
+pcall(function()
+	QuestsMod = require(ReplicatedStorage:WaitForChild("Quests"))
+end)
 
 local running = true
 local connections = {}
@@ -160,8 +172,11 @@ local CFG = {
 	AUTO_BLENDER = false,
 	BLENDER_RECIPE = "BlueExtract",
 	BLENDER_COUNT = 5,
-	-- Badges
+	-- Badges & Smart Director
 	AUTO_BADGES = true,
+	SMART_MASK = true,
+	AUTO_STICKER_INBOX = true,
+	AUTO_TURNIN_QUESTS = true,
 	-- Movement
 	SPEED_ON = false,
 	WALK_SPEED = 40,
@@ -1056,6 +1071,12 @@ makeActionBtn(badgeCard, 2, "Collect All Ready Badges", C.Green, function()
 end)
 makeLabel(badgeCard, 3, "Tip: Run Glue Dispenser, Memory Match, and Planters inside Atlas BSS alongside this.", C.Muted, 11)
 
+local directorCard = makeCard(shopR, 2, "Smart Auto-Director (Brain Upgrade)")
+makeSwitch(directorCard, 1, "Smart Auto-Mask (Blue/Red/White field)", function() return CFG.SMART_MASK end, function(v) CFG.SMART_MASK = v end)
+makeSwitch(directorCard, 2, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
+makeSwitch(directorCard, 3, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
+local directorStatusLbl = makeLabel(directorCard, 4, "Director: Active (Auto-Mask + Inbox + Quest Turn-In)", C.GreenHi, 11)
+
 -- ---------- TAB 4: HUD & PERFORMANCE ----------
 local hudOptCard = makeCard(hudL, 1, "Stats HUD")
 makeSwitch(hudOptCard, 1, "Show Floating Stats HUD", function() return CFG.STATS_HUD end, function(v)
@@ -1820,6 +1841,92 @@ table.insert(threads, task.spawn(function()
 			for name in pairs(BadgesMod.List) do
 				pcall(function() Events.ClientCall("BadgeEvent", "Collect", name) end)
 			end
+		end
+
+		-- Smart Auto-Mask: equip optimal owned mask for current field color (no shop walk!)
+		if CFG.SMART_MASK then
+			pcall(function()
+				local stats = getStats()
+				if not stats then return end
+				local fieldName = getCurrentField()
+				local BLUE_F = { ["Pine Tree Forest"] = true, ["Bamboo Field"] = true, ["Blue Flower Field"] = true, ["Stump Field"] = true }
+				local RED_F = { ["Pepper Patch"] = true, ["Rose Field"] = true, ["Strawberry Field"] = true, ["Mushroom Field"] = true }
+				local WHITE_F = { ["Coconut Field"] = true, ["Spider Field"] = true, ["Pineapple Patch"] = true, ["Pumpkin Patch"] = true, ["Dandelion Field"] = true, ["Sunflower Field"] = true, ["Clover Field"] = true, ["Cactus Field"] = true, ["Mountain Top Field"] = true }
+				local order = nil
+				if BLUE_F[fieldName] then
+					order = { "Diamond Mask", "Bubble Mask" }
+				elseif RED_F[fieldName] then
+					order = { "Demon Mask", "Fire Mask" }
+				elseif WHITE_F[fieldName] then
+					order = { "Gummy Mask", "Honey Mask", "Diamond Mask", "Bubble Mask" }
+				end
+				if order then
+					local eqHat = type(stats.EquippedAccessories) == "table" and stats.EquippedAccessories.Hat or ""
+					local best = nil
+					for _, m in ipairs(order) do
+						if hasAccessory(stats, m) then best = m; break end
+					end
+					if best and best ~= eqHat then
+						local pack = { Category = "Accessory", Type = best }
+						if Events.ClientCall("ItemPackageEvent", "Equip", pack) then
+							pcall(function()
+								if ItemPackagesMod and type(ItemPackagesMod.Equip) == "function" then
+									pack.Mute = true
+									ItemPackagesMod.Equip(pack, stats)
+								end
+							end)
+							directorStatusLbl.Text = "Auto-Mask: Equipped " .. best .. " (" .. fieldName .. ")"
+						end
+					end
+				end
+			end)
+		end
+
+		-- Auto-Claim Sticker Inbox into empty Sticker Book slots (never discards)
+		if CFG.AUTO_STICKER_INBOX and StickersMod then
+			pcall(function()
+				local stats = getStats()
+				local inbox = stats and type(stats.Stickers) == "table" and stats.Stickers.Inbox
+				if type(inbox) == "table" and #inbox > 0 then
+					local sf = inbox[1]
+					if sf and type(StickersMod.MoveStickerFromInboxToBook) == "function" then
+						local okMove = StickersMod.MoveStickerFromInboxToBook(stats, sf, nil)
+						if okMove then
+							Events.ClientCall("StickerClaimFromInbox", sf)
+							directorStatusLbl.Text = "Inbox: Claimed sticker to Sticker Book"
+						end
+					end
+				end
+			end)
+		end
+
+		-- Auto Turn-In Completed Quests (remote instant turn-in when all tasks >= 100%)
+		if CFG.AUTO_TURNIN_QUESTS and QuestsMod then
+			pcall(function()
+				local stats = getStats()
+				local active = stats and type(stats.Quests) == "table" and stats.Quests.Active
+				if type(active) == "table" then
+					for _, q in ipairs(active) do
+						local qName = type(q) == "table" and q.Name
+						if type(qName) == "string" and type(QuestsMod.Progress) == "function" then
+							local prog = QuestsMod:Progress(qName, stats)
+							if type(prog) == "table" and #prog > 0 then
+								local allDone = true
+								for _, p in ipairs(prog) do
+									if type(p) ~= "table" or (tonumber(p[1]) or 0) < 1 then
+										allDone = false
+										break
+									end
+								end
+								if allDone then
+									Events.ClientCall("CompleteQuest", qName)
+									directorStatusLbl.Text = "Quest Turn-In: " .. qName
+								end
+							end
+						end
+					end
+				end
+			end)
 		end
 
 		task.wait(1.8)

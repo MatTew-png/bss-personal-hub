@@ -1231,7 +1231,7 @@ makeLabel(badgeCard, 5, "Safe: Never deletes Beequips or spends Boost codes/Tick
 local directorCard = makeCard(shopR, 2, "Smart Auto-Director (Brain Upgrade)")
 makeSwitch(directorCard, 1, "Smart Auto-Mask (Blue/Red/White field)", function() return CFG.SMART_MASK end, function(v) CFG.SMART_MASK = v end)
 makeSwitch(directorCard, 2, "Smart Auto-Tool (Restore best tool)", function() return CFG.SMART_TOOL end, function(v) CFG.SMART_TOOL = v end)
-makeSwitch(directorCard, 3, "Auto-Chase Bamboo Shoot / Rosebud", function() return CFG.CHASE_BEESMAS_PLANTS end, function(v) CFG.CHASE_BEESMAS_PLANTS = v end)
+makeSwitch(directorCard, 3, "Auto-Chase Bamboo/Rosebud/Sunflower", function() return CFG.CHASE_BEESMAS_PLANTS end, function(v) CFG.CHASE_BEESMAS_PLANTS = v end)
 makeSwitch(directorCard, 4, "Auto-Catch Bloom Petals (100% catch)", function() return CFG.PETAL_CATCHER end, function(v) CFG.PETAL_CATCHER = v end)
 makeSwitch(directorCard, 5, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
 makeSwitch(directorCard, 6, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
@@ -1244,7 +1244,7 @@ local function findBeesmasSpecialPlant()
 	if not plants then return nil end
 	for _, model in ipairs(plants:GetChildren()) do
 		local n = string.lower(model.Name)
-		if string.find(n, "bamboo", 1, true) or string.find(n, "rosebud", 1, true) then
+		if string.find(n, "bamboo", 1, true) or string.find(n, "rosebud", 1, true) or string.find(n, "sunflower", 1, true) then
 			local core = (model:IsA("BasePart") and model)
 				or (model:IsA("Model") and (model.PrimaryPart or model:FindFirstChild("CorePart") or model:FindFirstChildWhichIsA("BasePart")))
 			if core then

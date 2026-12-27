@@ -29,6 +29,7 @@ pcall(function()
 			face_bubbles = true,
 			face_gbubbles = true,
 			face_blooms = true,
+			face_method = "BodyGyro",
 			bubbles = true,
 			blooms = true,
 			petals = true,

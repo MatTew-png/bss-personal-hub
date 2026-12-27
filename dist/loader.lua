@@ -187,6 +187,15 @@ pcall(function()
 end)
 
 local function fetchLatestSha()
+	-- 1) GitHub Atom feed: zero API rate-limit, no User-Agent block, always latest commit!
+	local okAtom, atom = pcall(function()
+		return game:HttpGet("https://github.com/" .. REPO .. "/commits/main.atom?t=" .. tostring(os.time()))
+	end)
+	if okAtom and type(atom) == "string" then
+		local sha = string.match(atom, "Commit/([0-9a-fA-F]+)")
+		if sha and #sha == 40 then return sha end
+	end
+	-- 2) Fallback: GitHub API via executor request()
 	local req = (type(request) == "function" and request) or (type(http_request) == "function" and http_request) or (type(syn) == "table" and syn.request)
 	if req then
 		local ok, res = pcall(req, {
@@ -194,17 +203,11 @@ local function fetchLatestSha()
 			Method = "GET",
 			Headers = { ["User-Agent"] = "BSSCompanion/2.0", ["Accept"] = "application/vnd.github+json" },
 		})
-		if ok and type(res) == "table" and type(res.Body) == "string" then
-			local sha = string.match(res.Body, '"sha"%s*:%s*"([0-9a-fA-F]+)"')
+		local body = (ok and type(res) == "table") and (res.Body or res.body) or nil
+		if type(body) == "string" then
+			local sha = string.match(body, '"sha"%s*:%s*"([0-9a-fA-F]+)"')
 			if sha and #sha == 40 then return sha end
 		end
-	end
-	local ok, body = pcall(function()
-		return game:HttpGet("https://api.github.com/repos/" .. REPO .. "/commits/main")
-	end)
-	if ok and type(body) == "string" then
-		local sha = string.match(body, '"sha"%s*:%s*"([0-9a-fA-F]+)"')
-		if sha and #sha == 40 then return sha end
 	end
 	return nil
 end

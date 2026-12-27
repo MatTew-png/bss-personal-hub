@@ -1149,12 +1149,20 @@ local srvCard = makeCard(moveR, 2, "Server & Safety")
 makeSwitch(srvCard, 1, "Anti-AFK (20m idle guard)", function() return CFG.ANTI_AFK end, function(v) CFG.ANTI_AFK = v end)
 makeSwitch(srvCard, 2, "Anti-Stuck (Hop over Gift Boxes/Walls)", function() return CFG.ANTI_STUCK end, function(v) CFG.ANTI_STUCK = v end)
 makeActionBtn(srvCard, 3, "Hot-Reload Latest Companion", C.AmberDim, function()
-	notify("BSS Companion", "Fetching latest version from GitHub...")
+	notify("BSS Companion", "Fetching latest commit from GitHub...")
 	task.spawn(function()
-		local ok, src = pcall(function()
-			return game:HttpGet("https://raw.githubusercontent.com/MatTew-png/bss-personal-hub/main/dist/companion.lua?t=" .. tostring(os.time()))
+		local sha = nil
+		pcall(function()
+			local atom = game:HttpGet("https://github.com/MatTew-png/bss-personal-hub/commits/main.atom?t=" .. tostring(os.time()))
+			if type(atom) == "string" then
+				sha = string.match(atom, "Commit/([0-9a-fA-F]+)")
+			end
 		end)
-		if ok and type(src) == "string" and #src > 50 then
+		local url = (sha and #sha == 40)
+			and ("https://raw.githubusercontent.com/MatTew-png/bss-personal-hub/" .. sha .. "/dist/BSSCompanion.lua")
+			or ("https://raw.githubusercontent.com/MatTew-png/bss-personal-hub/main/dist/BSSCompanion.lua?t=" .. tostring(os.time()))
+		local ok, src = pcall(function() return game:HttpGet(url) end)
+		if ok and type(src) == "string" and #src > 100 then
 			local fn = loadstring(src)
 			if type(fn) == "function" then fn() end
 		end

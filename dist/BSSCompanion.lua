@@ -1299,10 +1299,10 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 		local fPos = cocoField.Position
 		local halfX = cocoField.Size.X * 0.5
 		local halfZ = cocoField.Size.Z * 0.5
-		local safeHalfX = math.max(8, halfX - 7)
-		local safeHalfZ = math.max(8, halfZ - 7)
+		local safeHalfX = math.max(8, halfX - 8)
+		local safeHalfZ = math.max(8, halfZ - 8)
 		local fieldTopY = fPos.Y + cocoField.Size.Y * 0.5
-		local hoverY = fieldTopY + 14.5
+		local hoverY = fieldTopY + 21.0
 
 		destroyCrabPlatform()
 		crabPlatform = make("Part", {
@@ -1318,6 +1318,7 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 
 		local curX, curZ = fPos.X, fPos.Z
 		local seenAlive = false
+		local missingSince = nil
 
 		pcall(function()
 			while running and smartCrabActive do
@@ -1325,17 +1326,20 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				if not hrp or not hum or hum.Health <= 0 then
+					seenAlive = false
+					missingSince = nil
 					crabStatusLbl.Text = "Status: Waiting for character..."
 					task.wait(0.5)
 				else
 					local crabModel = findCoconutCrabModel()
 					if crabModel then
 						seenAlive = true
+						missingSince = nil
 						local crabRoot = crabModel.PrimaryPart or crabModel:FindFirstChild("HumanoidRootPart") or crabModel:FindFirstChildWhichIsA("BasePart")
 						local crabHum = crabModel:FindFirstChildOfClass("Humanoid")
 						local crabPos = crabRoot and crabRoot.Position or nil
 
-						-- Priority 2: Scan hostile WarningDisks
+						-- Priority 2: Scan hostile WarningDisks + keep horizontal distance > 24 studs from Crab
 						local dangers = getHostileWarningDisks(fPos, halfX, halfZ)
 						local inDanger = false
 						for _, d in ipairs(dangers) do
@@ -1344,25 +1348,28 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 								break
 							end
 						end
+						local tooCloseToCrab = crabPos and (math.sqrt((curX - crabPos.X) ^ 2 + (curZ - crabPos.Z) ^ 2) < 24) or false
 
-						if inDanger then
+						if inDanger or tooCloseToCrab then
 							curX, curZ = pickSafestPoint(fPos, safeHalfX, safeHalfZ, dangers, crabPos)
-							crabStatusLbl.Text = string.format("Status: Dodging Coconut! (%d active)", #dangers)
+							crabStatusLbl.Text = inDanger
+								and string.format("Status: Dodging Coconut! (%d active)", #dangers)
+								or "Status: Repositioning away from Crab..."
 						else
 							local hpTxt = crabHum and fmtNum(crabHum.Health) or "Alive"
-							crabStatusLbl.Text = string.format("Status: Safe Hover | Crab HP: %s", hpTxt)
+							crabStatusLbl.Text = string.format("Status: Safe Hover (+21) | Crab HP: %s", hpTxt)
 						end
 
-						-- Priority 1: Enforce Coconut Field bounds + Hover Platform
+						-- Priority 1: Enforce Coconut Field bounds + Hover Platform (+21 studs above ground)
 						curX = math.clamp(curX, fPos.X - safeHalfX, fPos.X + safeHalfX)
 						curZ = math.clamp(curZ, fPos.Z - safeHalfZ, fPos.Z + safeHalfZ)
 						if crabPlatform then
 							crabPlatform.CFrame = CFrame.new(curX, hoverY, curZ)
 						end
 
-						-- Priority 3: Safe Micro-Dip for Combat Tokens (only when >28 studs from Crab & outside all WarningDisks!)
+						-- Priority 3: Ultra-Safe Micro-Dip ONLY when >44 studs from Crab & outside all WarningDisks
 						local dipped = false
-						if not inDanger and crabPos then
+						if not inDanger and not tooCloseToCrab and crabPos then
 							local colFolder = workspace:FindFirstChild("Collectibles")
 							if colFolder then
 								for _, tok in ipairs(colFolder:GetChildren()) do
@@ -1370,10 +1377,10 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 										local tp = tok.Position
 										if math.abs(tp.X - fPos.X) <= safeHalfX and math.abs(tp.Z - fPos.Z) <= safeHalfZ and math.abs(tp.Y - fieldTopY) <= 10 then
 											local dCrab = math.sqrt((tp.X - crabPos.X) ^ 2 + (tp.Z - crabPos.Z) ^ 2)
-											if dCrab > 28 then
+											if dCrab > 44 then
 												local tokSafe = true
 												for _, d in ipairs(dangers) do
-													if math.sqrt((tp.X - d.x) ^ 2 + (tp.Z - d.z) ^ 2) < d.r + 3 then
+													if math.sqrt((tp.X - d.x) ^ 2 + (tp.Z - d.z) ^ 2) < d.r + 4 then
 														tokSafe = false
 														break
 													end
@@ -1381,7 +1388,7 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 												if tokSafe then
 													hrp.AssemblyLinearVelocity = Vector3.zero
 													hrp.CFrame = CFrame.new(tp.X, fieldTopY + 3.0, tp.Z)
-													task.wait(0.06)
+													task.wait(0.05)
 													hrp.AssemblyLinearVelocity = Vector3.zero
 													hrp.CFrame = CFrame.new(curX, hoverY + 3.2, curZ)
 													dipped = true
@@ -1402,39 +1409,42 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 							end
 						end
 					elseif seenAlive then
-						-- Priority 4: Boss defeated -> Auto-Loot Sweep!
-						crabStatusLbl.Text = "Status: Crab defeated! Sweeping loot..."
-						notify("Smart Coconut Crab", "Coconut Crab defeated! Collecting loot...")
-						destroyCrabPlatform()
-						local tEnd = os.clock() + 9
-						while running and smartCrabActive and os.clock() < tEnd do
-							local colFolder = workspace:FindFirstChild("Collectibles")
-							local swept = false
-							if colFolder and hrp and hrp.Parent then
-								for _, tok in ipairs(colFolder:GetChildren()) do
-									if tok:IsA("BasePart") and tok.Transparency < 0.9 then
-										local tp = tok.Position
-										if math.abs(tp.X - fPos.X) <= halfX + 6 and math.abs(tp.Z - fPos.Z) <= halfZ + 6 and math.abs(tp.Y - fieldTopY) <= 12 then
-											hrp.CFrame = CFrame.new(tp.X, fieldTopY + 3, tp.Z)
-											swept = true
-											task.wait(0.08)
+						-- Confirm Crab is actually dead (missing for >= 2.0s while we are alive in Coconut Field)
+						if not missingSince then missingSince = os.clock() end
+						if (os.clock() - missingSince) >= 2.0 then
+							crabStatusLbl.Text = "Status: Crab defeated! Sweeping loot..."
+							notify("Smart Coconut Crab", "Coconut Crab defeated! Collecting loot...")
+							destroyCrabPlatform()
+							local tEnd = os.clock() + 9
+							while running and smartCrabActive and os.clock() < tEnd do
+								local colFolder = workspace:FindFirstChild("Collectibles")
+								local swept = false
+								if colFolder and hrp and hrp.Parent then
+									for _, tok in ipairs(colFolder:GetChildren()) do
+										if tok:IsA("BasePart") and tok.Transparency < 0.9 then
+											local tp = tok.Position
+											if math.abs(tp.X - fPos.X) <= halfX + 6 and math.abs(tp.Z - fPos.Z) <= halfZ + 6 and math.abs(tp.Y - fieldTopY) <= 12 then
+												hrp.CFrame = CFrame.new(tp.X, fieldTopY + 3, tp.Z)
+												swept = true
+												task.wait(0.08)
+											end
 										end
 									end
 								end
+								if not swept then task.wait(0.25) end
 							end
-							if not swept then task.wait(0.25) end
+							crabStatusLbl.Text = "Status: Victory! Loot collected."
+							break
 						end
-						crabStatusLbl.Text = "Status: Victory! Loot collected."
-						break
 					else
-						-- Move into Coconut Field to trigger Crab spawn
+						-- Stand on hover platform inside Coconut Field to safely trigger Crab spawn
 						if crabPlatform then
 							crabPlatform.CFrame = CFrame.new(fPos.X, hoverY, fPos.Z)
 						end
 						hrp.AssemblyLinearVelocity = Vector3.zero
-						hrp.CFrame = CFrame.new(fPos.X, fieldTopY + 3.2, fPos.Z)
-						crabStatusLbl.Text = "Status: Waiting for Coconut Crab spawn (on cooldown?)"
-						task.wait(0.8)
+						hrp.CFrame = CFrame.new(fPos.X, hoverY + 3.2, fPos.Z)
+						crabStatusLbl.Text = "Status: Waiting for Coconut Crab spawn..."
+						task.wait(0.6)
 					end
 				end
 				task.wait(0.08)

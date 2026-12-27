@@ -2,7 +2,7 @@
 
 Personal Bee Swarm Simulator companion & unified loader combining:
 1. **BSS Companion v2.0** (`dist/BSSCompanion.lua`) — Obsidian & Amber Sidebar UI + Floating Live Stats HUD + Dynamic Roadmap & Goal Tracker + Hive Utility (Auto-Level Bees w/ Keep-Fruit, Auto-Buy Treats/Basic Eggs, Safe Gifted Basic Bee Roller, SSA Missing Checklist) + Auto-Blender + Auto Collect Badges + Performance (3D Render Toggle `F7`, FPS Cap, Hide Other Players' Bees) + Movement/Field TP + Anti-AFK.
-2. **Atlas BSS** (upstream open-source [Chris12089/atlasbss](https://github.com/Chris12089/atlasbss), AGPL-3.0) for Autofarm, Quests, Combat, Planters, Toys, and RBC.
+2. **Atlas BSS** (upstream [Chris12089/atlasbss](https://github.com/Chris12089/atlasbss), AGPL-3.0, with automatic fallback to personal fork backup [MatTew-png/atlasbss](https://github.com/MatTew-png/atlasbss)) for Autofarm, Quests, Combat, Planters, Toys, and RBC.
 
 ## Permanent Loadstrings (Auto-Latest SHA)
 

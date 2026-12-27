@@ -6,7 +6,10 @@
 
 local REPO = "MatTew-png/bss-personal-hub"
 local COMPANION_FILE = "dist/BSSCompanion.lua"
-local ATLAS_URL = "https://raw.githubusercontent.com/Chris12089/atlasbss/main/script.lua"
+local ATLAS_SOURCES = {
+	{ name = "upstream", url = "https://raw.githubusercontent.com/Chris12089/atlasbss/main/script.lua" },
+	{ name = "fork-backup", url = "https://raw.githubusercontent.com/MatTew-png/atlasbss/main/script.lua" },
+}
 
 local function fetchLatestSha()
 	local ok, body = pcall(function()
@@ -43,25 +46,32 @@ task.spawn(function()
 	end
 end)
 
--- 2) Load Atlas BSS (Autofarm, Quests, Combat, Planters, Toys, RBC)
+-- 2) Load Atlas BSS (Autofarm, Quests, Combat, Planters, Toys, RBC) with automatic fork fallback
 if not _G.__ATLAS_BSS_LOADED__ then
 	_G.__ATLAS_BSS_LOADED__ = true
 	task.spawn(function()
-		local okA, srcA = pcall(function()
-			return game:HttpGet(ATLAS_URL)
-		end)
-		if okA and type(srcA) == "string" and #srcA > 100 then
-			local fnA, errA = loadstring(srcA)
-			if type(fnA) == "function" then
-				print("[BSS Personal Hub] Atlas BSS loaded.")
-				fnA()
+		local loaded = false
+		for _, source in ipairs(ATLAS_SOURCES) do
+			local okA, srcA = pcall(function()
+				return game:HttpGet(source.url)
+			end)
+			if okA and type(srcA) == "string" and #srcA > 1000 then
+				local fnA, errA = loadstring(srcA)
+				if type(fnA) == "function" then
+					loaded = true
+					print("[BSS Personal Hub] Atlas BSS loaded (" .. source.name .. ").")
+					fnA()
+					break
+				else
+					warn("[BSS Personal Hub] Atlas compile error (" .. source.name .. "):", errA)
+				end
 			else
-				_G.__ATLAS_BSS_LOADED__ = false
-				warn("[BSS Personal Hub] Atlas compile error:", errA)
+				warn("[BSS Personal Hub] Atlas source unavailable (" .. source.name .. "), trying fallback...")
 			end
-		else
+		end
+		if not loaded then
 			_G.__ATLAS_BSS_LOADED__ = false
-			warn("[BSS Personal Hub] Failed to download Atlas BSS")
+			warn("[BSS Personal Hub] All Atlas BSS sources failed to load.")
 		end
 	end)
 end

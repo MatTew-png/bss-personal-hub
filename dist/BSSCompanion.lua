@@ -1302,7 +1302,7 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 		local safeHalfX = math.max(8, halfX * 0.45)
 		local safeHalfZ = math.max(8, halfZ * 0.45)
 		local fieldTopY = fPos.Y + cocoField.Size.Y * 0.5
-		local hoverY = fieldTopY + 19.0
+		local hoverY = fieldTopY + 25.0
 
 		destroyCrabPlatform()
 		crabPlatform = make("Part", {
@@ -1338,12 +1338,8 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 						local crabHum = crabModel:FindFirstChildOfClass("Humanoid")
 						local crabPos = nil
 						pcall(function()
-							local hrpC = crabModel:FindFirstChild("HumanoidRootPart") or crabModel:FindFirstChild("Torso") or crabModel:FindFirstChild("Head")
-							if hrpC and hrpC:IsA("BasePart") then
-								crabPos = hrpC.Position
-							else
-								crabPos = crabModel:GetPivot().Position
-							end
+							local cf = crabModel:GetBoundingBox()
+							crabPos = cf.Position
 						end)
 
 						-- Priority 2: Scan hostile WarningDisks + keep horizontal distance > 28 studs from Crab

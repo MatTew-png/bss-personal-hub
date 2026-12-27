@@ -81,7 +81,7 @@ pcall(function()
 			quest_rage_tokens = true,
 			quest_puffs = true,
 			quest_petals = true,
-			quest_near_blooms = true,
+			quest_near_blooms = false,
 			quest_memory_match = true,
 			quest_toys = true,
 			quest_tools = true,
@@ -123,8 +123,8 @@ pcall(function()
 			memorymatch_night = false,
 			memorymatch_extreme = true,
 			memorymatch_winter = true,
-			-- Free Map Boosters ONLY (no Dice / Glitter spent)
-			boosters_enabled = true,
+			-- Free Map Boosters (keep OFF while rushing main quests like Sway Away so bot stays on Quest fields!)
+			boosters_enabled = false,
 			boosters_allowed = {
 				["Field Booster"] = true,
 				["Blue Field Booster"] = true,

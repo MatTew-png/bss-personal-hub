@@ -1109,16 +1109,25 @@ makeActionBtn(badgeCard, 3, "Redeem All Safe Promo Codes", C.Blue, function()
 		notify("Promo Codes", tried > 0 and ("Tried " .. tried .. " unredeemed safe codes!") or "All safe item/ticket codes already redeemed!")
 	end)
 end)
-makeActionBtn(badgeCard, 4, "Auto-Sort Best Beequips -> Case (Safe)", C.AmberDim, function()
+makeActionBtn(badgeCard, 4, "Auto-Sort & Equip Best Beequips (1-Click)", C.AmberDim, function()
 	task.spawn(function()
+		-- Teleport to Hive first so HiveReach passes!
+		local plat = getMyHivePlatform()
+		local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		if plat and hrp then
+			hrp.CFrame = plat.CFrame + Vector3.new(0, 4, 0)
+			task.wait(0.35)
+		end
+
 		local stats = getStats()
 		local bq = stats and stats.Beequips
 		if type(bq) ~= "table" then
 			notify("Beequips", "Beequip data not loaded yet")
 			return
 		end
-		local movedOut, movedIn = 0, 0
+
 		-- 1) Move low-potential (<0.35) unequipped Beequips from Case to Storage
+		local movedOut, movedIn, equippedNow = 0, 0, 0
 		if type(bq.Case) == "table" then
 			for _, entry in ipairs(bq.Case) do
 				if type(entry) == "table" and not entry.Bee then
@@ -1126,11 +1135,12 @@ makeActionBtn(badgeCard, 4, "Auto-Sort Best Beequips -> Case (Safe)", C.AmberDim
 					if type(f) == "table" and type(f.IDs) == "table" and (tonumber(f.Q) or 0) < 0.35 then
 						pcall(function() Events.ClientCall("BeequipEvent", "Store", { BeequipIDs = f.IDs }) end)
 						movedOut += 1
-						task.wait(0.25)
+						task.wait(0.22)
 					end
 				end
 			end
 		end
+
 		-- 2) Sort Storage by highest Potential (Q) and move top ones into Case
 		if type(bq.Storage) == "table" then
 			local list = {}
@@ -1145,11 +1155,74 @@ makeActionBtn(badgeCard, 4, "Auto-Sort Best Beequips -> Case (Safe)", C.AmberDim
 				if (tonumber(f.Q) or 0) >= 0.35 then
 					local okM = pcall(function() Events.ClientCall("BeequipEvent", "MoveToCase", { BeequipIDs = f.IDs }) end)
 					if okM then movedIn += 1 end
-					task.wait(0.25)
+					task.wait(0.22)
 				end
 			end
 		end
-		notify("Beequips Sorted", string.format("Stored %d low-star, moved %d top Beequips to Case!", movedOut, movedIn))
+
+		-- 3) Refresh stats and auto-equip every unequipped Beequip in Case onto the best matching bee!
+		task.wait(0.4)
+		stats = getStats()
+		bq = stats and stats.Beequips
+		local cells = getHiveCells(stats)
+		local usedCells = {}
+		if type(bq) == "table" and type(bq.Case) == "table" then
+			for _, entry in ipairs(bq.Case) do
+				if type(entry) == "table" and type(entry.Bee) == "table" and entry.Bee.X and entry.Bee.Y then
+					usedCells[entry.Bee.X .. "," .. entry.Bee.Y] = true
+				end
+			end
+
+			local PREFS = {
+				["Peppermint Antennas"] = { "Photon", "Tabby", "Bear", "Festive", "Gummy", "Spicy", "Crimson", "Riley", "Fire", "Shy" },
+				["Elf Cap"] = { "Tabby", "Diamond", "Cobalt", "Gummy", "Frosty", "Bubble", "Bucko", "Honey", "Cool", "Bumble", "Bear" },
+				["Thimble"] = { "Carpenter", "Music", "Bubble", "Frosty", "Cool", "Diamond", "Tabby" },
+				["Sweatband"] = { "Vicious", "Music", "Photon", "Bear", "Lion", "Commander", "Looker" },
+				["Beesmas Top"] = { "Tabby", "Photon", "Bear", "Gummy", "Festive", "Vicious" },
+			}
+
+			local unequipped = {}
+			for _, entry in ipairs(bq.Case) do
+				if type(entry) == "table" and not entry.Bee then
+					local f = entry.File or entry
+					if type(f) == "table" and type(f.IDs) == "table" and f.T then
+						table.insert(unequipped, f)
+					end
+				end
+			end
+			table.sort(unequipped, function(a, b) return (tonumber(a.Q) or 0) > (tonumber(b.Q) or 0) end)
+
+			for _, f in ipairs(unequipped) do
+				local prefOrder = PREFS[f.T] or {}
+				local candidates = {}
+				for _, bt in ipairs(prefOrder) do
+					for _, c in ipairs(cells) do
+						if c.type == bt and not usedCells[c.x .. "," .. c.y] then
+							table.insert(candidates, c)
+						end
+					end
+				end
+				for _, c in ipairs(cells) do
+					if not usedCells[c.x .. "," .. c.y] then
+						table.insert(candidates, c)
+					end
+				end
+				for _, c in ipairs(candidates) do
+					local okCall, res = pcall(function()
+						return Events.ClientCall("BeequipEvent", "Equip", { BeequipIDs = f.IDs, X = c.x, Y = c.y })
+					end)
+					if okCall and res ~= false and res ~= nil then
+						usedCells[c.x .. "," .. c.y] = true
+						equippedNow += 1
+						task.wait(0.25)
+						break
+					end
+					task.wait(0.08)
+				end
+			end
+		end
+
+		notify("Beequips Auto-Equipped!", string.format("Equipped %d Beequips onto your best bees! (Stored %d, Moved %d)", equippedNow, movedOut, movedIn))
 	end)
 end)
 makeLabel(badgeCard, 5, "Safe: Never deletes Beequips or spends Boost codes/Tickets.", C.Muted, 11)

@@ -115,7 +115,7 @@ pcall(function()
 			dispenser_glue = true,
 			memorymatch_basic = true,
 			memorymatch_mega = true,
-			memorymatch_night = true,
+			memorymatch_night = false,
 			memorymatch_extreme = true,
 			memorymatch_winter = true,
 			-- Free Map Boosters ONLY (no Dice / Glitter spent)

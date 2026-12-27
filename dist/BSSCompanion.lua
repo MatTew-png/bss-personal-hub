@@ -2189,6 +2189,7 @@ local function dumpLiveSnapshot(copyToClip)
 			"Stinger", "Gumdrops", "GingerbreadBear", "AgedGingerbreadBear",
 			"Snowflake", "RoyalJelly", "Basic", "Mythic", "StarTreat",
 			"PhotonBeeJelly", "CrimsonBeeJelly",
+			"Blueberry", "SunflowerSeed", "Strawberry", "Pineapple", "MoonCharm", "MagicBean",
 		}
 		local mats = {}
 		for _, k in ipairs(matKeys) do

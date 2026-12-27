@@ -178,7 +178,7 @@ local CFG = {
 	AUTO_BADGES = true,
 	SMART_MASK = true,
 	SMART_TOOL = true,
-	PETAL_CATCHER = true,
+	PETAL_CATCHER = false,
 	AUTO_STICKER_INBOX = true,
 	AUTO_TURNIN_QUESTS = true,
 	-- Movement

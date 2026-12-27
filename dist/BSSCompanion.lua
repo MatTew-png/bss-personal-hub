@@ -1302,7 +1302,7 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 		local safeHalfX = math.max(8, halfX - 8)
 		local safeHalfZ = math.max(8, halfZ - 8)
 		local fieldTopY = fPos.Y + cocoField.Size.Y * 0.5
-		local hoverY = fieldTopY + 21.0
+		local hoverY = fieldTopY + 24.0
 
 		destroyCrabPlatform()
 		crabPlatform = make("Part", {
@@ -1335,11 +1335,18 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 					if crabModel then
 						seenAlive = true
 						missingSince = nil
-						local crabRoot = crabModel.PrimaryPart or crabModel:FindFirstChild("HumanoidRootPart") or crabModel:FindFirstChildWhichIsA("BasePart")
 						local crabHum = crabModel:FindFirstChildOfClass("Humanoid")
-						local crabPos = crabRoot and crabRoot.Position or nil
+						local crabPos = nil
+						pcall(function()
+							local hrpC = crabModel:FindFirstChild("HumanoidRootPart") or crabModel:FindFirstChild("Torso") or crabModel:FindFirstChild("Head")
+							if hrpC and hrpC:IsA("BasePart") then
+								crabPos = hrpC.Position
+							else
+								crabPos = crabModel:GetPivot().Position
+							end
+						end)
 
-						-- Priority 2: Scan hostile WarningDisks + keep horizontal distance > 24 studs from Crab
+						-- Priority 2: Scan hostile WarningDisks + keep horizontal distance > 28 studs from Crab
 						local dangers = getHostileWarningDisks(fPos, halfX, halfZ)
 						local inDanger = false
 						for _, d in ipairs(dangers) do
@@ -1348,65 +1355,28 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 								break
 							end
 						end
-						local tooCloseToCrab = crabPos and (math.sqrt((curX - crabPos.X) ^ 2 + (curZ - crabPos.Z) ^ 2) < 24) or false
+						local tooCloseToCrab = crabPos and (math.sqrt((curX - crabPos.X) ^ 2 + (curZ - crabPos.Z) ^ 2) < 28) or false
 
 						if inDanger or tooCloseToCrab then
 							curX, curZ = pickSafestPoint(fPos, safeHalfX, safeHalfZ, dangers, crabPos)
 							crabStatusLbl.Text = inDanger
 								and string.format("Status: Dodging Coconut! (%d active)", #dangers)
-								or "Status: Repositioning away from Crab..."
+								or "Status: Moving away from Crab..."
 						else
 							local hpTxt = crabHum and fmtNum(crabHum.Health) or "Alive"
-							crabStatusLbl.Text = string.format("Status: Safe Hover (+21) | Crab HP: %s", hpTxt)
+							crabStatusLbl.Text = string.format("Status: Safe Hover (+24) | Crab HP: %s", hpTxt)
 						end
 
-						-- Priority 1: Enforce Coconut Field bounds + Hover Platform (+21 studs above ground)
+						-- Priority 1: Enforce Coconut Field bounds + Hover Platform (+24 studs, ZERO ground dip!)
 						curX = math.clamp(curX, fPos.X - safeHalfX, fPos.X + safeHalfX)
 						curZ = math.clamp(curZ, fPos.Z - safeHalfZ, fPos.Z + safeHalfZ)
 						if crabPlatform then
 							crabPlatform.CFrame = CFrame.new(curX, hoverY, curZ)
 						end
-
-						-- Priority 3: Ultra-Safe Micro-Dip ONLY when >44 studs from Crab & outside all WarningDisks
-						local dipped = false
-						if not inDanger and not tooCloseToCrab and crabPos then
-							local colFolder = workspace:FindFirstChild("Collectibles")
-							if colFolder then
-								for _, tok in ipairs(colFolder:GetChildren()) do
-									if tok:IsA("BasePart") and tok.Transparency < 0.85 then
-										local tp = tok.Position
-										if math.abs(tp.X - fPos.X) <= safeHalfX and math.abs(tp.Z - fPos.Z) <= safeHalfZ and math.abs(tp.Y - fieldTopY) <= 10 then
-											local dCrab = math.sqrt((tp.X - crabPos.X) ^ 2 + (tp.Z - crabPos.Z) ^ 2)
-											if dCrab > 44 then
-												local tokSafe = true
-												for _, d in ipairs(dangers) do
-													if math.sqrt((tp.X - d.x) ^ 2 + (tp.Z - d.z) ^ 2) < d.r + 4 then
-														tokSafe = false
-														break
-													end
-												end
-												if tokSafe then
-													hrp.AssemblyLinearVelocity = Vector3.zero
-													hrp.CFrame = CFrame.new(tp.X, fieldTopY + 3.0, tp.Z)
-													task.wait(0.05)
-													hrp.AssemblyLinearVelocity = Vector3.zero
-													hrp.CFrame = CFrame.new(curX, hoverY + 3.2, curZ)
-													dipped = true
-													break
-												end
-											end
-										end
-									end
-								end
-							end
-						end
-
-						if not dipped then
-							local distXZ = math.sqrt((hrp.Position.X - curX) ^ 2 + (hrp.Position.Z - curZ) ^ 2)
-							if distXZ > 3.5 or hrp.Position.Y < hoverY + 0.5 or hrp.Position.Y > hoverY + 8 then
-								hrp.AssemblyLinearVelocity = Vector3.zero
-								hrp.CFrame = CFrame.new(curX, hoverY + 3.2, curZ)
-							end
+						local distXZ = math.sqrt((hrp.Position.X - curX) ^ 2 + (hrp.Position.Z - curZ) ^ 2)
+						if distXZ > 3.0 or hrp.Position.Y < hoverY + 0.5 or hrp.Position.Y > hoverY + 7 then
+							hrp.AssemblyLinearVelocity = Vector3.zero
+							hrp.CFrame = CFrame.new(curX, hoverY + 3.2, curZ)
 						end
 					elseif seenAlive then
 						-- Confirm Crab is actually dead (missing for >= 2.0s while we are alive in Coconut Field)

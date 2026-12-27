@@ -175,6 +175,7 @@ local CFG = {
 	-- Badges & Smart Director
 	AUTO_BADGES = true,
 	SMART_MASK = true,
+	SMART_TOOL = true,
 	AUTO_STICKER_INBOX = true,
 	AUTO_TURNIN_QUESTS = true,
 	-- Movement
@@ -1092,9 +1093,10 @@ makeLabel(badgeCard, 3, "Tip: Run Glue Dispenser, Memory Match, and Planters ins
 
 local directorCard = makeCard(shopR, 2, "Smart Auto-Director (Brain Upgrade)")
 makeSwitch(directorCard, 1, "Smart Auto-Mask (Blue/Red/White field)", function() return CFG.SMART_MASK end, function(v) CFG.SMART_MASK = v end)
-makeSwitch(directorCard, 2, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
-makeSwitch(directorCard, 3, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
-local directorStatusLbl = makeLabel(directorCard, 4, "Director: Active (Auto-Mask + Inbox + Quest Turn-In)", C.GreenHi, 11)
+makeSwitch(directorCard, 2, "Smart Auto-Tool (Restore best tool)", function() return CFG.SMART_TOOL end, function(v) CFG.SMART_TOOL = v end)
+makeSwitch(directorCard, 3, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
+makeSwitch(directorCard, 4, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
+local directorStatusLbl = makeLabel(directorCard, 5, "Director: Active (Auto-Mask + Auto-Tool + Inbox + Quest Turn-In)", C.GreenHi, 11)
 
 -- ---------- TAB 4: HUD & PERFORMANCE ----------
 local hudOptCard = makeCard(hudL, 1, "Stats HUD")
@@ -2093,6 +2095,62 @@ table.insert(threads, task.spawn(function()
 								end
 							end)
 							directorStatusLbl.Text = "Auto-Mask: Equipped " .. best .. " (" .. fieldName .. ")"
+						end
+					end
+				end
+			end)
+		end
+
+		-- Smart Auto-Tool: restore best owned collector whenever no incomplete quest needs the current weak tool!
+		if CFG.SMART_TOOL then
+			pcall(function()
+				local stats = getStats()
+				if not stats then return end
+				local eqTool = tostring(stats.EquippedCollector or "")
+				local BEST_TOOLS = { "Tide Popper", "Dark Scythe", "Gummyballer", "Petal Wand", "Porcelain Dipper", "Golden Rake", "Spark Staff" }
+				local bestTool = nil
+				for _, t in ipairs(BEST_TOOLS) do
+					if hasAccessory(stats, t) then bestTool = t; break end
+				end
+				if bestTool and eqTool ~= "" and eqTool ~= bestTool then
+					local stillNeeded = false
+					if QuestsMod and type(stats.Quests) == "table" and type(stats.Quests.Active) == "table" then
+						for _, q in ipairs(stats.Quests.Active) do
+							local qName = type(q) == "table" and q.Name or tostring(q)
+							local qDef = (type(QuestsMod.Get) == "function") and QuestsMod:Get(qName) or nil
+							if type(qDef) == "table" then
+								local rawTasks = qDef.Tasks
+								if type(rawTasks) == "function" then
+									local okT, resT = pcall(rawTasks, stats)
+									if okT and type(resT) == "table" then rawTasks = resT end
+								end
+								local prog = (type(QuestsMod.Progress) == "function") and QuestsMod:Progress(qName, stats) or nil
+								if type(rawTasks) == "table" then
+									for idx, tInfo in ipairs(rawTasks) do
+										local p = (type(prog) == "table" and type(prog[idx]) == "table") and (tonumber(prog[idx][1]) or 0) or 0
+										if p < 1 and type(tInfo) == "table" then
+											local desc = (type(tInfo.Description) == "string" and tInfo.Description) or ""
+											if tInfo.Tag == eqTool or string.find(desc, eqTool, 1, true) then
+												stillNeeded = true
+												break
+											end
+										end
+									end
+								end
+							end
+							if stillNeeded then break end
+						end
+					end
+					if not stillNeeded then
+						local pack = { Category = "Collector", Type = bestTool }
+						if Events.ClientCall("ItemPackageEvent", "Equip", pack) then
+							pcall(function()
+								if ItemPackagesMod and type(ItemPackagesMod.Equip) == "function" then
+									pack.Mute = true
+									ItemPackagesMod.Equip(pack, stats)
+								end
+							end)
+							directorStatusLbl.Text = "Auto-Tool: Restored " .. bestTool
 						end
 					end
 				end

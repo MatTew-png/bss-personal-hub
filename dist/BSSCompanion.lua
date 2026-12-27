@@ -1304,10 +1304,47 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 						if crabPlatform then
 							crabPlatform.CFrame = CFrame.new(curX, hoverY, curZ)
 						end
-						local distXZ = math.sqrt((hrp.Position.X - curX) ^ 2 + (hrp.Position.Z - curZ) ^ 2)
-						if distXZ > 3.5 or hrp.Position.Y < hoverY + 0.5 or hrp.Position.Y > hoverY + 8 then
-							hrp.AssemblyLinearVelocity = Vector3.zero
-							hrp.CFrame = CFrame.new(curX, hoverY + 3.2, curZ)
+
+						-- Priority 3: Safe Micro-Dip for Combat Tokens (only when >28 studs from Crab & outside all WarningDisks!)
+						local dipped = false
+						if not inDanger and crabPos then
+							local colFolder = workspace:FindFirstChild("Collectibles")
+							if colFolder then
+								for _, tok in ipairs(colFolder:GetChildren()) do
+									if tok:IsA("BasePart") and tok.Transparency < 0.85 then
+										local tp = tok.Position
+										if math.abs(tp.X - fPos.X) <= safeHalfX and math.abs(tp.Z - fPos.Z) <= safeHalfZ and math.abs(tp.Y - fieldTopY) <= 10 then
+											local dCrab = math.sqrt((tp.X - crabPos.X) ^ 2 + (tp.Z - crabPos.Z) ^ 2)
+											if dCrab > 28 then
+												local tokSafe = true
+												for _, d in ipairs(dangers) do
+													if math.sqrt((tp.X - d.x) ^ 2 + (tp.Z - d.z) ^ 2) < d.r + 3 then
+														tokSafe = false
+														break
+													end
+												end
+												if tokSafe then
+													hrp.AssemblyLinearVelocity = Vector3.zero
+													hrp.CFrame = CFrame.new(tp.X, fieldTopY + 3.0, tp.Z)
+													task.wait(0.06)
+													hrp.AssemblyLinearVelocity = Vector3.zero
+													hrp.CFrame = CFrame.new(curX, hoverY + 3.2, curZ)
+													dipped = true
+													break
+												end
+											end
+										end
+									end
+								end
+							end
+						end
+
+						if not dipped then
+							local distXZ = math.sqrt((hrp.Position.X - curX) ^ 2 + (hrp.Position.Z - curZ) ^ 2)
+							if distXZ > 3.5 or hrp.Position.Y < hoverY + 0.5 or hrp.Position.Y > hoverY + 8 then
+								hrp.AssemblyLinearVelocity = Vector3.zero
+								hrp.CFrame = CFrame.new(curX, hoverY + 3.2, curZ)
+							end
 						end
 					elseif seenAlive then
 						-- Priority 4: Boss defeated -> Auto-Loot Sweep!

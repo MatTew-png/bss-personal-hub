@@ -2122,6 +2122,7 @@ local function dumpLiveSnapshot(copyToClip)
 				boots = tostring(eqAcc.Boots or ""),
 			},
 			materials = mats,
+			codes = type(stats.Codes) == "table" and stats.Codes or {},
 			bees = cells,
 			activeQuests = questsOut,
 		}

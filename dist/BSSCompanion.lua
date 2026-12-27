@@ -178,6 +178,7 @@ local CFG = {
 	AUTO_BADGES = true,
 	SMART_MASK = true,
 	SMART_TOOL = true,
+	BLOOM_FOCUS = true,
 	AUTO_STICKER_INBOX = true,
 	AUTO_TURNIN_QUESTS = true,
 	-- Movement
@@ -1096,9 +1097,54 @@ makeLabel(badgeCard, 3, "Tip: Run Glue Dispenser, Memory Match, and Planters ins
 local directorCard = makeCard(shopR, 2, "Smart Auto-Director (Brain Upgrade)")
 makeSwitch(directorCard, 1, "Smart Auto-Mask (Blue/Red/White field)", function() return CFG.SMART_MASK end, function(v) CFG.SMART_MASK = v end)
 makeSwitch(directorCard, 2, "Smart Auto-Tool (Restore best tool)", function() return CFG.SMART_TOOL end, function(v) CFG.SMART_TOOL = v end)
-makeSwitch(directorCard, 3, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
-makeSwitch(directorCard, 4, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
-local directorStatusLbl = makeLabel(directorCard, 5, "Director: Active (Auto-Mask + Auto-Tool + Inbox + Quest Turn-In)", C.GreenHi, 11)
+makeSwitch(directorCard, 3, "Bloom Focus (Stand on Bloom until Pop)", function() return CFG.BLOOM_FOCUS end, function(v) CFG.BLOOM_FOCUS = v end)
+makeSwitch(directorCard, 4, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
+makeSwitch(directorCard, 5, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
+local directorStatusLbl = makeLabel(directorCard, 6, "Director: Active (Mask + Tool + Bloom Focus + Inbox + Quest)", C.GreenHi, 11)
+
+-- Live Bloom Tracker via PoppablePlant_Spawn / PoppablePlant_Remove
+local activeBlooms = {}
+pcall(function()
+	local evFolder = ReplicatedStorage:FindFirstChild("Events")
+	local evSpawn = evFolder and evFolder:FindFirstChild("PoppablePlant_Spawn")
+	local evRemove = evFolder and evFolder:FindFirstChild("PoppablePlant_Remove")
+	if evSpawn and evSpawn:IsA("RemoteEvent") then
+		table.insert(connections, evSpawn.OnClientEvent:Connect(function(data)
+			if type(data) == "table" and data.ID and typeof(data.Pos) == "Vector3" then
+				activeBlooms[data.ID] = { pos = data.Pos, petals = data.Petals, t = os.clock() }
+			end
+		end))
+	end
+	if evRemove and evRemove:IsA("RemoteEvent") then
+		table.insert(connections, evRemove.OnClientEvent:Connect(function(id)
+			if id ~= nil then activeBlooms[id] = nil end
+		end))
+	end
+end)
+
+local function findNearestBloomInField(fieldName, playerPos)
+	if not fieldName or fieldName == "At Hive / Moving" or not playerPos then return nil end
+	local fz = workspace:FindFirstChild("FlowerZones")
+	local zone = fz and fz:FindFirstChild(fieldName)
+	if not zone or not zone:IsA("BasePart") then return nil end
+	local now = os.clock()
+	local bestPos, bestDist = nil, 1e9
+	for id, b in pairs(activeBlooms) do
+		if (now - b.t) > 180 then
+			activeBlooms[id] = nil
+		else
+			local rel = zone.CFrame:PointToObjectSpace(b.pos)
+			if math.abs(rel.X) <= zone.Size.X * 0.5 + 4 and math.abs(rel.Z) <= zone.Size.Z * 0.5 + 4 then
+				local d = (b.pos - playerPos).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestPos = b.pos
+				end
+			end
+		end
+	end
+	return bestPos, bestDist
+end
 
 -- ---------- TAB 4: HUD & PERFORMANCE ----------
 local hudOptCard = makeCard(hudL, 1, "Stats HUD")
@@ -1744,6 +1790,31 @@ table.insert(connections, RunService.RenderStepped:Connect(function()
 			if CFG.SPEED_ON then hum.WalkSpeed = CFG.WALK_SPEED end
 			if CFG.JUMP_ON then hum.JumpPower = CFG.JUMP_POWER end
 		end
+	end
+end))
+
+-- Fast Bloom Focus loop (0.25s tick: keeps character right next to active Bloom until it pops!)
+table.insert(threads, task.spawn(function()
+	while running do
+		if CFG.BLOOM_FOCUS and not smartCrabActive then
+			pcall(function()
+				local cap = math.max(1, getCoreVal("Capacity"))
+				if (getCoreVal("Pollen") / cap) < 0.94 then
+					local char = LocalPlayer.Character
+					local hrp = char and char:FindFirstChild("HumanoidRootPart")
+					local hum = char and char:FindFirstChildOfClass("Humanoid")
+					if hrp and hum and hum.Health > 0 then
+						local fName = getCurrentField()
+						local bPos, bDist = findNearestBloomInField(fName, hrp.Position)
+						if bPos and bDist and bDist > 4.5 then
+							hum:MoveTo(bPos)
+							directorStatusLbl.Text = string.format("Bloom Focus: Popping Bloom (%d studs)", math.floor(bDist + 0.5))
+						end
+					end
+				end
+			end)
+		end
+		task.wait(0.25)
 	end
 end))
 

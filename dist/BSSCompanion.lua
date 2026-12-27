@@ -57,22 +57,36 @@ local running = true
 local connections = {}
 local threads = {}
 
--- Obsidian & Amber Palette (matches reference Hub aesthetic)
+-- Obsidian & Amber Palette (high-contrast, crisp typography)
 local C = {
-	Bg = Color3.fromRGB(14, 14, 17),
-	Sidebar = Color3.fromRGB(18, 18, 22),
-	Card = Color3.fromRGB(22, 22, 27),
-	CardAlt = Color3.fromRGB(30, 30, 37),
-	Input = Color3.fromRGB(16, 16, 20),
-	Amber = Color3.fromRGB(245, 176, 46),
-	AmberDim = Color3.fromRGB(145, 102, 28),
-	Green = Color3.fromRGB(52, 168, 98),
-	GreenHi = Color3.fromRGB(96, 228, 148),
-	Blue = Color3.fromRGB(64, 138, 224),
-	Red = Color3.fromRGB(184, 58, 62),
-	Text = Color3.fromRGB(242, 240, 234),
-	Dim = Color3.fromRGB(152, 150, 160),
-	Border = Color3.fromRGB(44, 44, 54),
+	Bg = Color3.fromRGB(15, 16, 20),
+	Sidebar = Color3.fromRGB(20, 21, 26),
+	Card = Color3.fromRGB(25, 26, 32),
+	CardAlt = Color3.fromRGB(34, 36, 44),
+	CardHover = Color3.fromRGB(42, 44, 54),
+	Input = Color3.fromRGB(18, 19, 24),
+	Amber = Color3.fromRGB(245, 180, 52),
+	AmberDim = Color3.fromRGB(165, 114, 28),
+	Green = Color3.fromRGB(46, 158, 92),
+	GreenHi = Color3.fromRGB(102, 232, 154),
+	Blue = Color3.fromRGB(58, 132, 220),
+	Red = Color3.fromRGB(186, 58, 64),
+	Text = Color3.fromRGB(238, 240, 246),
+	Dim = Color3.fromRGB(172, 176, 188),
+	Muted = Color3.fromRGB(122, 126, 138),
+	Border = Color3.fromRGB(46, 48, 58),
+}
+
+local function pickFont(preferred, fallback)
+	local ok, f = pcall(function() return Enum.Font[preferred] end)
+	if ok and f then return f end
+	return Enum.Font[fallback]
+end
+
+local F = {
+	Regular = pickFont("BuilderSans", "Gotham"),
+	Medium = pickFont("BuilderSansMedium", "GothamMedium"),
+	Bold = pickFont("BuilderSansBold", "GothamBold"),
 }
 
 local function make(cls, props, parent)
@@ -307,8 +321,8 @@ local sessionStartHoney = getCoreVal("Honey")
 local hiveJobActive = false
 local rollSlotIndex = 1
 local rollCandidates = {}
-local hiveStatusMsg = "พร้อมใช้งาน"
-local blenderStatusMsg = "รอเปิด Auto-Blender"
+local hiveStatusMsg = "Ready"
+local blenderStatusMsg = "Idle (enable Auto-Blender)"
 local lastFpsVal = 60
 local fpsFrames = 0
 local fpsT0 = os.clock()
@@ -337,23 +351,23 @@ local gui = make("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, PlayerGui)
 
--- 1) Floating Stats HUD (Left-side monitor card like reference video!)
+-- 1) Floating Stats HUD (Left-side monitor card)
 local statsHud = make("Frame", {
 	Name = "StatsHudCard",
-	Position = UDim2.new(0, 14, 0.5, -145),
-	Size = UDim2.fromOffset(215, 290),
+	Position = UDim2.new(0, 14, 0.5, -160),
+	Size = UDim2.fromOffset(242, 326),
 	BackgroundColor3 = C.Bg,
-	BackgroundTransparency = 0.06,
+	BackgroundTransparency = 0.05,
 	BorderSizePixel = 0,
 	Active = true,
 	Visible = CFG.STATS_HUD,
 	ZIndex = 15,
 }, gui)
 make("UICorner", { CornerRadius = UDim.new(0, 10) }, statsHud)
-stroke(statsHud, C.Amber, 1.4, 0.25)
+stroke(statsHud, C.Amber, 1.3, 0.3)
 
 local hudHeader = make("Frame", {
-	Size = UDim2.new(1, 0, 0, 28),
+	Size = UDim2.new(1, 0, 0, 32),
 	BackgroundColor3 = C.Sidebar,
 	BorderSizePixel = 0,
 	Active = true,
@@ -361,20 +375,20 @@ local hudHeader = make("Frame", {
 }, statsHud)
 make("UICorner", { CornerRadius = UDim.new(0, 10) }, hudHeader)
 make("TextLabel", {
-	Position = UDim2.fromOffset(10, 0),
-	Size = UDim2.new(1, -20, 1, 0),
+	Position = UDim2.fromOffset(12, 0),
+	Size = UDim2.new(1, -24, 1, 0),
 	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBold,
-	Text = "🐝 " .. LocalPlayer.Name .. " · Live HUD",
-	TextSize = 11,
+	Font = F.Bold,
+	Text = LocalPlayer.Name .. "  ·  LIVE HUD",
+	TextSize = 13,
 	TextColor3 = C.Amber,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 17,
 }, hudHeader)
 
 local hudBody = make("Frame", {
-	Position = UDim2.fromOffset(10, 34),
-	Size = UDim2.new(1, -20, 1, -42),
+	Position = UDim2.fromOffset(12, 38),
+	Size = UDim2.new(1, -24, 1, -48),
 	BackgroundTransparency = 1,
 	ZIndex = 16,
 }, statsHud)
@@ -383,27 +397,27 @@ make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.ne
 local function makeHudRow(order, labelTxt)
 	local row = make("Frame", {
 		LayoutOrder = order,
-		Size = UDim2.new(1, 0, 0, 18),
+		Size = UDim2.new(1, 0, 0, 20),
 		BackgroundTransparency = 1,
 		ZIndex = 16,
 	}, hudBody)
 	make("TextLabel", {
-		Size = UDim2.new(0.45, 0, 1, 0),
+		Size = UDim2.new(0.44, 0, 1, 0),
 		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
+		Font = F.Medium,
 		Text = labelTxt,
-		TextSize = 10,
+		TextSize = 12,
 		TextColor3 = C.Dim,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 17,
 	}, row)
 	local val = make("TextLabel", {
-		Position = UDim2.fromScale(0.45, 0),
-		Size = UDim2.new(0.55, 0, 1, 0),
+		Position = UDim2.fromScale(0.44, 0),
+		Size = UDim2.new(0.56, 0, 1, 0),
 		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold,
+		Font = F.Bold,
 		Text = "-",
-		TextSize = 10,
+		TextSize = 12,
 		TextColor3 = C.Text,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextTruncate = Enum.TextTruncate.AtEnd,
@@ -412,56 +426,58 @@ local function makeHudRow(order, labelTxt)
 	return val
 end
 
-local hudStateVal = makeHudRow(1, "State / Field")
+local hudStateVal = makeHudRow(1, "Field")
 local hudHoneyVal = makeHudRow(2, "Honey")
 local hudPollenVal = makeHudRow(3, "Pollen")
-local hudRateVal = makeHudRow(4, "Honey / hour")
+local hudRateVal = makeHudRow(4, "Honey / hr")
 local hudEarnedVal = makeHudRow(5, "Earned")
 local hudSessionVal = makeHudRow(6, "Session")
-local hudQuestsVal = makeHudRow(7, "Active quests")
-local hudBeesVal = makeHudRow(8, "Bee levels")
+local hudQuestsVal = makeHudRow(7, "Quests")
+local hudBeesVal = makeHudRow(8, "Bee Levels")
 local hudSsaVal = makeHudRow(9, "SSA Gifted")
 local hudPolarVal = makeHudRow(10, "Polar / Sci")
 local hudNextVal = make("TextLabel", {
 	LayoutOrder = 11,
-	Size = UDim2.new(1, 0, 0, 32),
+	Size = UDim2.new(1, 0, 0, 38),
 	BackgroundColor3 = C.Card,
 	BorderSizePixel = 0,
 	TextWrapped = true,
-	Font = Enum.Font.GothamBold,
-	Text = "🎯 Loading...",
-	TextSize = 9,
+	Font = F.Medium,
+	Text = "Loading next goal...",
+	TextSize = 11,
+	LineHeight = 1.15,
 	TextColor3 = C.GreenHi,
 	ZIndex = 17,
 }, hudBody)
-make("UICorner", { CornerRadius = UDim.new(0, 6) }, hudNextVal)
+make("UICorner", { CornerRadius = UDim.new(0, 7) }, hudNextVal)
+make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) }, hudNextVal)
 
 -- 2) Mini Pill (when main window is minimized)
 local miniPill = make("TextButton", {
 	Name = "MiniHudPill",
 	AnchorPoint = Vector2.new(0.5, 0),
 	Position = UDim2.new(0.5, 0, 0, 10),
-	Size = UDim2.fromOffset(250, 28),
+	Size = UDim2.fromOffset(280, 32),
 	BackgroundColor3 = C.Bg,
-	BackgroundTransparency = 0.08,
+	BackgroundTransparency = 0.06,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
-	Font = Enum.Font.GothamBold,
-	Text = "🐝 BSS Companion v2.0 · กดเปิด (F8)",
-	TextSize = 11,
+	Font = F.Bold,
+	Text = "BSS Companion v2.0  ·  Open (F8)",
+	TextSize = 13,
 	TextColor3 = C.Amber,
 	Visible = false,
 	ZIndex = 20,
 }, gui)
 make("UICorner", { CornerRadius = UDim.new(1, 0) }, miniPill)
-stroke(miniPill, C.Amber, 1.3, 0.2)
+stroke(miniPill, C.Amber, 1.3, 0.25)
 
--- 3) Main Window (660x470 Obsidian + Left Sidebar + 2 Columns)
+-- 3) Main Window (720x500 Obsidian + Left Sidebar + 2 Columns)
 local panel = make("Frame", {
 	Name = "MainWindow",
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.new(0.5, 45, 0.5, 0),
-	Size = UDim2.fromOffset(660, 470),
+	Position = UDim2.new(0.5, 50, 0.5, 0),
+	Size = UDim2.fromOffset(720, 500),
 	BackgroundColor3 = C.Bg,
 	BorderSizePixel = 0,
 	Visible = true,
@@ -474,7 +490,7 @@ local panelScale = make("UIScale", { Scale = 1 }, panel)
 -- Left Sidebar
 local sidebar = make("Frame", {
 	Name = "Sidebar",
-	Size = UDim2.new(0, 152, 1, 0),
+	Size = UDim2.new(0, 168, 1, 0),
 	BackgroundColor3 = C.Sidebar,
 	BorderSizePixel = 0,
 	ZIndex = 3,
@@ -482,70 +498,70 @@ local sidebar = make("Frame", {
 make("UICorner", { CornerRadius = UDim.new(0, 12) }, sidebar)
 
 local sideBrand = make("Frame", {
-	Size = UDim2.new(1, 0, 0, 44),
+	Size = UDim2.new(1, 0, 0, 52),
 	BackgroundTransparency = 1,
 	Active = true,
 	ZIndex = 4,
 }, sidebar)
 make("TextLabel", {
-	Position = UDim2.fromOffset(12, 6),
-	Size = UDim2.new(1, -18, 0, 18),
+	Position = UDim2.fromOffset(14, 8),
+	Size = UDim2.new(1, -20, 0, 20),
 	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBold,
-	Text = "🐝 BEE SWARM",
-	TextSize = 12,
+	Font = F.Bold,
+	Text = "BEE SWARM",
+	TextSize = 15,
 	TextColor3 = C.Amber,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 5,
 }, sideBrand)
 make("TextLabel", {
-	Position = UDim2.fromOffset(12, 23),
-	Size = UDim2.new(1, -18, 0, 14),
+	Position = UDim2.fromOffset(14, 28),
+	Size = UDim2.new(1, -20, 0, 16),
 	BackgroundTransparency = 1,
-	Font = Enum.Font.Gotham,
-	Text = "Personal Hub v2.0",
-	TextSize = 10,
-	TextColor3 = C.Dim,
+	Font = F.Medium,
+	Text = "Companion Hub v2.0",
+	TextSize = 12,
+	TextColor3 = C.Muted,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 5,
 }, sideBrand)
 
 local navList = make("Frame", {
-	Position = UDim2.fromOffset(8, 50),
-	Size = UDim2.new(1, -16, 1, -110),
+	Position = UDim2.fromOffset(10, 58),
+	Size = UDim2.new(1, -20, 1, -124),
 	BackgroundTransparency = 1,
 	ZIndex = 4,
 }, sidebar)
-make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) }, navList)
+make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 5) }, navList)
 
 -- Sidebar Footer (Live FPS + Ping)
 local perfFooter = make("Frame", {
-	Position = UDim2.new(0, 8, 1, -54),
-	Size = UDim2.new(1, -16, 0, 46),
+	Position = UDim2.new(0, 10, 1, -60),
+	Size = UDim2.new(1, -20, 0, 50),
 	BackgroundColor3 = C.Card,
 	BorderSizePixel = 0,
 	ZIndex = 4,
 }, sidebar)
 make("UICorner", { CornerRadius = UDim.new(0, 8) }, perfFooter)
-stroke(perfFooter, C.Border, 1, 0.35)
+stroke(perfFooter, C.Border, 1, 0.3)
 local fpsPingLbl = make("TextLabel", {
-	Position = UDim2.fromOffset(8, 4),
-	Size = UDim2.new(1, -16, 0, 16),
+	Position = UDim2.fromOffset(10, 6),
+	Size = UDim2.new(1, -20, 0, 18),
 	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBold,
+	Font = F.Bold,
 	Text = "60 fps · 40 ms",
-	TextSize = 10,
+	TextSize = 12,
 	TextColor3 = C.Amber,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 5,
 }, perfFooter)
 make("TextLabel", {
-	Position = UDim2.fromOffset(8, 22),
-	Size = UDim2.new(1, -16, 0, 18),
+	Position = UDim2.fromOffset(10, 25),
+	Size = UDim2.new(1, -20, 0, 18),
 	BackgroundTransparency = 1,
-	Font = Enum.Font.Gotham,
-	Text = "👤 " .. LocalPlayer.Name,
-	TextSize = 10,
+	Font = F.Medium,
+	Text = LocalPlayer.Name,
+	TextSize = 12,
 	TextColor3 = C.Dim,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	TextTruncate = Enum.TextTruncate.AtEnd,
@@ -554,19 +570,19 @@ make("TextLabel", {
 
 -- Right Topbar (Draggable + Tab Title + Search + Min/Close)
 local topbar = make("Frame", {
-	Position = UDim2.fromOffset(152, 0),
-	Size = UDim2.new(1, -152, 0, 44),
+	Position = UDim2.fromOffset(168, 0),
+	Size = UDim2.new(1, -168, 0, 50),
 	BackgroundTransparency = 1,
 	Active = true,
 	ZIndex = 3,
 }, panel)
 local pageTitleLbl = make("TextLabel", {
-	Position = UDim2.fromOffset(14, 0),
-	Size = UDim2.fromOffset(180, 44),
+	Position = UDim2.fromOffset(16, 0),
+	Size = UDim2.fromOffset(200, 50),
 	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBold,
-	Text = "Roadmap & Goals",
-	TextSize = 15,
+	Font = F.Bold,
+	Text = "Roadmap",
+	TextSize = 17,
 	TextColor3 = C.Text,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 4,
@@ -574,33 +590,34 @@ local pageTitleLbl = make("TextLabel", {
 
 local searchBox = make("TextBox", {
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -76, 0.5, 0),
-	Size = UDim2.fromOffset(170, 26),
+	Position = UDim2.new(1, -84, 0.5, 0),
+	Size = UDim2.fromOffset(185, 30),
 	BackgroundColor3 = C.Card,
 	BorderSizePixel = 0,
-	Font = Enum.Font.Gotham,
-	PlaceholderText = "🔍 ค้นหาฟีเจอร์...",
-	PlaceholderColor3 = C.Dim,
+	Font = F.Regular,
+	PlaceholderText = "Search features...",
+	PlaceholderColor3 = C.Muted,
 	Text = "",
-	TextSize = 11,
+	TextSize = 13,
 	TextColor3 = C.Text,
+	TextXAlignment = Enum.TextXAlignment.Left,
 	ClearTextOnFocus = false,
 	ZIndex = 4,
 }, topbar)
-make("UICorner", { CornerRadius = UDim.new(0, 6) }, searchBox)
+make("UICorner", { CornerRadius = UDim.new(0, 7) }, searchBox)
 stroke(searchBox, C.Border, 1, 0.2)
-make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, searchBox)
+make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, searchBox)
 
 local minBtn = make("TextButton", {
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -40, 0.5, 0),
-	Size = UDim2.fromOffset(26, 26),
+	Position = UDim2.new(1, -46, 0.5, 0),
+	Size = UDim2.fromOffset(28, 28),
 	BackgroundColor3 = C.CardAlt,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
-	Font = Enum.Font.GothamBold,
-	Text = "—",
-	TextSize = 13,
+	Font = F.Bold,
+	Text = "-",
+	TextSize = 16,
 	TextColor3 = C.Amber,
 	ZIndex = 4,
 }, topbar)
@@ -608,13 +625,13 @@ make("UICorner", { CornerRadius = UDim.new(0, 6) }, minBtn)
 
 local closeBtn = make("TextButton", {
 	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -10, 0.5, 0),
-	Size = UDim2.fromOffset(26, 26),
+	Position = UDim2.new(1, -12, 0.5, 0),
+	Size = UDim2.fromOffset(28, 28),
 	BackgroundColor3 = C.Red,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
-	Font = Enum.Font.GothamBold,
-	Text = "✕",
+	Font = F.Bold,
+	Text = "X",
 	TextSize = 13,
 	TextColor3 = C.Text,
 	ZIndex = 4,
@@ -622,16 +639,16 @@ local closeBtn = make("TextButton", {
 make("UICorner", { CornerRadius = UDim.new(0, 6) }, closeBtn)
 
 make("Frame", {
-	Position = UDim2.fromOffset(152, 44),
-	Size = UDim2.new(1, -152, 0, 1),
+	Position = UDim2.fromOffset(168, 50),
+	Size = UDim2.new(1, -168, 0, 1),
 	BackgroundColor3 = C.Border,
 	BorderSizePixel = 0,
 	ZIndex = 3,
 }, panel)
 
 local contentRoot = make("Frame", {
-	Position = UDim2.fromOffset(152, 46),
-	Size = UDim2.new(1, -152, 1, -46),
+	Position = UDim2.fromOffset(168, 52),
+	Size = UDim2.new(1, -168, 1, -52),
 	BackgroundTransparency = 1,
 	ZIndex = 3,
 }, panel)
@@ -642,23 +659,23 @@ local contentRoot = make("Frame", {
 local tabs = {}
 local allCards = {} -- for search filtering
 
-local function addSidebarTab(id, order, icon, label)
+local function addSidebarTab(id, order, label)
 	local btn = make("TextButton", {
 		LayoutOrder = order,
-		Size = UDim2.new(1, 0, 0, 32),
+		Size = UDim2.new(1, 0, 0, 34),
 		BackgroundColor3 = C.Sidebar,
 		BorderSizePixel = 0,
 		AutoButtonColor = false,
-		Font = Enum.Font.GothamBold,
-		Text = "  " .. icon .. "  " .. label,
-		TextSize = 11,
+		Font = F.Medium,
+		Text = "   " .. label,
+		TextSize = 13,
 		TextColor3 = C.Dim,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 5,
 	}, navList)
 	make("UICorner", { CornerRadius = UDim.new(0, 7) }, btn)
 	local bar = make("Frame", {
-		Size = UDim2.new(0, 3, 0.65, 0),
+		Size = UDim2.new(0, 3, 0.6, 0),
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 0, 0.5, 0),
 		BackgroundColor3 = C.Amber,
@@ -676,29 +693,29 @@ local function addSidebarTab(id, order, icon, label)
 		CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ScrollingDirection = Enum.ScrollingDirection.Y,
-		ScrollBarThickness = 3,
+		ScrollBarThickness = 4,
 		ScrollBarImageColor3 = C.Amber,
 		Visible = false,
 		ZIndex = 3,
 	}, contentRoot)
-	make("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 12), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, page)
+	make("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 14), PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14) }, page)
 
 	local colL = make("Frame", {
-		Size = UDim2.new(0.5, -5, 0, 0),
+		Size = UDim2.new(0.5, -6, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
 		ZIndex = 3,
 	}, page)
-	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }, colL)
+	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) }, colL)
 
 	local colR = make("Frame", {
-		Position = UDim2.new(0.5, 5, 0, 0),
-		Size = UDim2.new(0.5, -5, 0, 0),
+		Position = UDim2.new(0.5, 6, 0, 0),
+		Size = UDim2.new(0.5, -6, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
 		ZIndex = 3,
 	}, page)
-	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 8) }, colR)
+	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 10) }, colR)
 
 	tabs[id] = { btn = btn, bar = bar, page = page, label = label, colL = colL, colR = colR }
 	return colL, colR
@@ -715,16 +732,16 @@ local function makeCard(parent, order, title)
 	}, parent)
 	make("UICorner", { CornerRadius = UDim.new(0, 9) }, card)
 	stroke(card, C.Border, 1, 0.25)
-	make("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, card)
-	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }, card)
+	make("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, card)
+	make("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 7) }, card)
 	if title then
 		make("TextLabel", {
 			LayoutOrder = 0,
-			Size = UDim2.new(1, 0, 0, 16),
+			Size = UDim2.new(1, 0, 0, 18),
 			BackgroundTransparency = 1,
-			Font = Enum.Font.GothamBold,
+			Font = F.Bold,
 			Text = title,
-			TextSize = 11,
+			TextSize = 13,
 			TextColor3 = C.Amber,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			ZIndex = 5,
@@ -741,9 +758,10 @@ local function makeLabel(parent, order, txt, col, sz)
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 1,
 		TextWrapped = true,
-		Font = Enum.Font.Gotham,
+		Font = F.Regular,
 		Text = txt or "",
-		TextSize = sz or 10,
+		TextSize = sz or 12,
+		LineHeight = 1.25,
 		TextColor3 = col or C.Text,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 5,
@@ -753,16 +771,16 @@ end
 local function makeSwitch(parent, order, labelTxt, getVal, setVal, onToggle)
 	local row = make("Frame", {
 		LayoutOrder = order,
-		Size = UDim2.new(1, 0, 0, 24),
+		Size = UDim2.new(1, 0, 0, 28),
 		BackgroundTransparency = 1,
 		ZIndex = 5,
 	}, parent)
 	make("TextLabel", {
-		Size = UDim2.new(1, -46, 1, 0),
+		Size = UDim2.new(1, -48, 1, 0),
 		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
+		Font = F.Medium,
 		Text = labelTxt,
-		TextSize = 11,
+		TextSize = 13,
 		TextColor3 = C.Text,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
@@ -771,7 +789,7 @@ local function makeSwitch(parent, order, labelTxt, getVal, setVal, onToggle)
 	local pill = make("TextButton", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, 0, 0.5, 0),
-		Size = UDim2.fromOffset(38, 20),
+		Size = UDim2.fromOffset(40, 22),
 		BackgroundColor3 = C.CardAlt,
 		BorderSizePixel = 0,
 		AutoButtonColor = false,
@@ -781,7 +799,7 @@ local function makeSwitch(parent, order, labelTxt, getVal, setVal, onToggle)
 	make("UICorner", { CornerRadius = UDim.new(1, 0) }, pill)
 	local knob = make("Frame", {
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 2, 0.5, 0),
+		Position = UDim2.new(0, 3, 0.5, 0),
 		Size = UDim2.fromOffset(16, 16),
 		BackgroundColor3 = C.Text,
 		BorderSizePixel = 0,
@@ -792,7 +810,7 @@ local function makeSwitch(parent, order, labelTxt, getVal, setVal, onToggle)
 	local function paint()
 		local on = getVal() == true
 		pill.BackgroundColor3 = on and C.Amber or C.CardAlt
-		knob.Position = on and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+		knob.Position = on and UDim2.new(1, -19, 0.5, 0) or UDim2.new(0, 3, 0.5, 0)
 	end
 	paint()
 	table.insert(connections, pill.Activated:Connect(function()
@@ -807,16 +825,16 @@ end
 local function makeStepper(parent, order, labelTxt, unit, minV, maxV, step, getVal, setVal, onChg)
 	local row = make("Frame", {
 		LayoutOrder = order,
-		Size = UDim2.new(1, 0, 0, 24),
+		Size = UDim2.new(1, 0, 0, 28),
 		BackgroundTransparency = 1,
 		ZIndex = 5,
 	}, parent)
 	make("TextLabel", {
-		Size = UDim2.new(1, -102, 1, 0),
+		Size = UDim2.new(1, -112, 1, 0),
 		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
+		Font = F.Medium,
 		Text = labelTxt,
-		TextSize = 10,
+		TextSize = 12,
 		TextColor3 = C.Dim,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
@@ -824,41 +842,41 @@ local function makeStepper(parent, order, labelTxt, unit, minV, maxV, step, getV
 	}, row)
 	local minus = make("TextButton", {
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -76, 0.5, 0),
-		Size = UDim2.fromOffset(22, 20),
+		Position = UDim2.new(1, -82, 0.5, 0),
+		Size = UDim2.fromOffset(24, 24),
 		BackgroundColor3 = C.CardAlt,
 		BorderSizePixel = 0,
-		Font = Enum.Font.GothamBold,
+		Font = F.Bold,
 		Text = "-",
-		TextSize = 13,
+		TextSize = 15,
 		TextColor3 = C.Amber,
 		ZIndex = 5,
 	}, row)
-	make("UICorner", { CornerRadius = UDim.new(0, 5) }, minus)
+	make("UICorner", { CornerRadius = UDim.new(0, 6) }, minus)
 	local valLbl = make("TextLabel", {
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -24, 0.5, 0),
-		Size = UDim2.fromOffset(50, 20),
+		Position = UDim2.new(1, -26, 0.5, 0),
+		Size = UDim2.fromOffset(54, 24),
 		BackgroundTransparency = 1,
-		Font = Enum.Font.GothamBold,
+		Font = F.Bold,
 		Text = tostring(getVal()) .. unit,
-		TextSize = 10,
+		TextSize = 12,
 		TextColor3 = C.Amber,
 		ZIndex = 5,
 	}, row)
 	local plus = make("TextButton", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, 0, 0.5, 0),
-		Size = UDim2.fromOffset(22, 20),
+		Size = UDim2.fromOffset(24, 24),
 		BackgroundColor3 = C.CardAlt,
 		BorderSizePixel = 0,
-		Font = Enum.Font.GothamBold,
+		Font = F.Bold,
 		Text = "+",
-		TextSize = 13,
+		TextSize = 15,
 		TextColor3 = C.Amber,
 		ZIndex = 5,
 	}, row)
-	make("UICorner", { CornerRadius = UDim.new(0, 5) }, plus)
+	make("UICorner", { CornerRadius = UDim.new(0, 6) }, plus)
 	local function adj(d)
 		local nv = math.clamp(getVal() + d, minV, maxV)
 		setVal(nv)
@@ -874,17 +892,17 @@ end
 local function makeActionBtn(parent, order, txt, bgCol, onClick)
 	local btn = make("TextButton", {
 		LayoutOrder = order,
-		Size = UDim2.new(1, 0, 0, 26),
+		Size = UDim2.new(1, 0, 0, 30),
 		BackgroundColor3 = bgCol or C.CardAlt,
 		BorderSizePixel = 0,
 		AutoButtonColor = false,
-		Font = Enum.Font.GothamBold,
+		Font = F.Bold,
 		Text = txt,
-		TextSize = 10,
+		TextSize = 13,
 		TextColor3 = C.Text,
 		ZIndex = 5,
 	}, parent)
-	make("UICorner", { CornerRadius = UDim.new(0, 6) }, btn)
+	make("UICorner", { CornerRadius = UDim.new(0, 7) }, btn)
 	table.insert(connections, btn.Activated:Connect(onClick))
 	return btn
 end
@@ -892,23 +910,23 @@ end
 -- =========================================================
 -- BUILD ALL 6 SIDEBAR TABS
 -- =========================================================
-local roadL, roadR = addSidebarTab("roadmap", 1, "🗺️", "Roadmap")
-local hiveL, hiveR = addSidebarTab("hive", 2, "🐝", "Hive")
-local shopL, shopR = addSidebarTab("shop", 3, "🧪", "Toys & Shop")
-local hudL, hudR = addSidebarTab("hud", 4, "📊", "HUD & Perf")
-local moveL, moveR = addSidebarTab("move", 5, "⚡", "Movement")
-local atlasL, atlasR = addSidebarTab("atlas", 6, "⚙️", "Atlas Guide")
+local roadL, roadR = addSidebarTab("roadmap", 1, "Roadmap")
+local hiveL, hiveR = addSidebarTab("hive", 2, "Hive")
+local shopL, shopR = addSidebarTab("shop", 3, "Toys & Shop")
+local hudL, hudR = addSidebarTab("hud", 4, "HUD & Perf")
+local moveL, moveR = addSidebarTab("move", 5, "Movement")
+local atlasL, atlasR = addSidebarTab("atlas", 6, "Atlas Guide")
 
 -- ---------- TAB 1: ROADMAP & LIVE GOALS ----------
-local nextStepCard = makeCard(roadL, 1, "🎯 เป้าหมายถัดไปที่แนะนำ")
-local nextStepLbl = makeLabel(nextStepCard, 1, "กำลังวิเคราะห์ไอดี...", C.GreenHi, 11)
+local nextStepCard = makeCard(roadL, 1, "Recommended Next Step")
+local nextStepLbl = makeLabel(nextStepCard, 1, "Analyzing profile...", C.GreenHi, 13)
 
-local gearMatCard = makeCard(roadL, 2, "🎒 อุปกรณ์ & คลังวัตถุดิบ")
-local gearMatLbl = makeLabel(gearMatCard, 1, "กำลังโหลด...", C.Dim, 10)
+local gearMatCard = makeCard(roadL, 2, "Gear & Materials")
+local gearMatLbl = makeLabel(gearMatCard, 1, "Loading...", C.Dim, 12)
 
 local goalDefs = {
 	{
-		id = "petal_wand", col = "L", order = 3, title = "1. Petal Wand (ทำไว)",
+		id = "petal_wand", col = "L", order = 3, title = "1. Petal Wand (Fast)",
 		ownedCheck = function(s) return hasAccessory(s, "Petal Wand") end,
 		reqs = {
 			{ kind = "honey", need = 1.5e9, label = "Honey" },
@@ -918,7 +936,7 @@ local goalDefs = {
 		},
 	},
 	{
-		id = "petal_belt", col = "L", order = 4, title = "2. Petal Belt (แรงระยะยาว)",
+		id = "petal_belt", col = "L", order = 4, title = "2. Petal Belt (Long-Term)",
 		ownedCheck = function(s) return hasAccessory(s, "Petal Belt") end,
 		reqs = {
 			{ kind = "honey", need = 15e9, label = "Honey" },
@@ -928,7 +946,7 @@ local goalDefs = {
 		},
 	},
 	{
-		id = "diamond_mask", col = "R", order = 1, title = "3. Diamond Mask (Pine Tree!)",
+		id = "diamond_mask", col = "R", order = 1, title = "3. Diamond Mask (Pine Tree)",
 		ownedCheck = function(s) return hasAccessory(s, "Diamond Mask") end,
 		reqs = {
 			{ kind = "honey", need = 5e9, label = "Honey" },
@@ -958,100 +976,98 @@ local goalDefs = {
 		end,
 		reqs = {
 			{ kind = "ssa", need = 40, label = "Unique Gifted Types" },
-			{ kind = "honey", need = 10e9, label = "Honey (สุ่ม SSA)" },
+			{ kind = "honey", need = 10e9, label = "Honey (SSA Roll)" },
 		},
 	},
 }
 local goalLabels = {}
 for _, g in ipairs(goalDefs) do
 	local card = makeCard(g.col == "L" and roadL or roadR, g.order, g.title)
-	goalLabels[g.id] = makeLabel(card, 1, "กำลังโหลด...", C.Dim, 10)
+	goalLabels[g.id] = makeLabel(card, 1, "Loading...", C.Dim, 12)
 end
 
 -- ---------- TAB 2: HIVE UTILITY ----------
-local hiveSummaryCard = makeCard(hiveL, 1, "🐝 สรุปรังผึ้ง & สถานะ")
-local hiveSummaryLbl = makeLabel(hiveSummaryCard, 1, "กำลังโหลด...", C.Text, 10)
-local hiveStatusLbl = makeLabel(hiveSummaryCard, 2, "สถานะ: พร้อมใช้งาน", C.Amber, 10)
+local hiveSummaryCard = makeCard(hiveL, 1, "Hive Summary & Status")
+local hiveSummaryLbl = makeLabel(hiveSummaryCard, 1, "Loading...", C.Text, 12)
+local hiveStatusLbl = makeLabel(hiveSummaryCard, 2, "Status: Ready", C.Amber, 12)
 
-local feedCard = makeCard(hiveL, 2, "🍖 Auto Level Bees")
+local feedCard = makeCard(hiveL, 2, "Auto Level Bees")
 local feedFoodIdx = 1
 for i, f in ipairs(FOOD_LIST) do if f == CFG.FEED_FOOD then feedFoodIdx = i end end
-local feedFoodBtn = makeActionBtn(feedCard, 1, "อาหาร: " .. CFG.FEED_FOOD, C.CardAlt, function() end)
+local feedFoodBtn = makeActionBtn(feedCard, 1, "Food: " .. CFG.FEED_FOOD, C.CardAlt, function() end)
 makeStepper(feedCard, 2, "Stop at level", "", 2, 20, 1, function() return CFG.FEED_TARGET_LV end, function(v) CFG.FEED_TARGET_LV = v end)
 makeStepper(feedCard, 3, "Max per feed", "", 10, 1000, 50, function() return CFG.FEED_BATCH end, function(v) CFG.FEED_BATCH = v end)
 makeStepper(feedCard, 4, "Keep fruit for crafting", "", 0, 5000, 250, function() return CFG.KEEP_CRAFT_FRUIT end, function(v) CFG.KEEP_CRAFT_FRUIT = v end)
-local feedStartBtn = makeActionBtn(feedCard, 5, "▶ เริ่มป้อนอาหารอัปเลเวล", C.Green, function() end)
+local feedStartBtn = makeActionBtn(feedCard, 5, "Start Auto Level", C.Green, function() end)
 
-local buyCard = makeCard(hiveL, 3, "🛒 Auto Buy Treats & Basic Eggs")
-makeSwitch(buyCard, 1, "Auto buy treats (100/รอบ)", function() return CFG.AUTO_BUY_TREATS end, function(v) CFG.AUTO_BUY_TREATS = v end)
+local buyCard = makeCard(hiveL, 3, "Auto Buy Treats & Basic Eggs")
+makeSwitch(buyCard, 1, "Auto buy treats (100/cycle)", function() return CFG.AUTO_BUY_TREATS end, function(v) CFG.AUTO_BUY_TREATS = v end)
 makeSwitch(buyCard, 2, "Auto buy basic eggs", function() return CFG.AUTO_BUY_BASIC_EGG end, function(v) CFG.AUTO_BUY_BASIC_EGG = v end)
 makeStepper(buyCard, 3, "Max egg price (M)", "M", 1, 50, 1,
 	function() return math.floor(CFG.MAX_BASIC_EGG_PRICE / 1e6 + 0.5) end,
 	function(v) CFG.MAX_BASIC_EGG_PRICE = v * 1e6 end
 )
 
-local rollCard = makeCard(hiveR, 1, "⭐ Safe Gifted Basic Bee Roller")
-local rollSlotLbl = makeLabel(rollCard, 1, "ช่องเป้าหมาย: กำลังค้นหา...", C.Dim, 10)
-local rollNextBtn = makeActionBtn(rollCard, 2, "🔄 เปลี่ยนช่องเป้าหมาย (Ungifted)", C.CardAlt, function() end)
-local rollStartBtn = makeActionBtn(rollCard, 3, "▶ เริ่มสุ่ม Gifted Basic Bee", C.Blue, function() end)
-makeLabel(rollCard, 4, "สลับ Basic Egg ↔ Royal Jelly · หยุดทันทีเมื่อติด Gifted (ไม่สุ่มทับ Gifted เดิมเด็ดขาด)", C.Dim, 9)
+local rollCard = makeCard(hiveR, 1, "Safe Gifted Basic Bee Roller")
+local rollSlotLbl = makeLabel(rollCard, 1, "Target slot: scanning...", C.Dim, 12)
+local rollNextBtn = makeActionBtn(rollCard, 2, "Next Ungifted Slot", C.CardAlt, function() end)
+local rollStartBtn = makeActionBtn(rollCard, 3, "Start Gifted Basic Roller", C.Blue, function() end)
+makeLabel(rollCard, 4, "Alternates Basic Egg and Royal Jelly. Stops immediately on any Gifted bee (never overwrites existing Gifted).", C.Muted, 11)
 
-local hiveQuickCard = makeCard(hiveR, 2, "⚡ Hive Actions")
-makeActionBtn(hiveQuickCard, 1, "🏠 Go to Hive (วาร์ปกลับรัง)", C.CardAlt, function()
+local hiveQuickCard = makeCard(hiveR, 2, "Hive Actions")
+makeActionBtn(hiveQuickCard, 1, "Go to Hive", C.CardAlt, function()
 	local plat = getMyHivePlatform()
 	local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
 	if plat and hrp then
 		hrp.CFrame = plat.CFrame + Vector3.new(0, 4, 0)
-		notify("BSS Companion", "กลับมารังผึ้งแล้ว")
+		notify("BSS Companion", "Teleported to your hive")
 	else
-		notify("BSS Companion", "ยังไม่พบรังผึ้งของคุณ")
+		notify("BSS Companion", "Hive not found")
 	end
 end)
-makeActionBtn(hiveQuickCard, 2, "🍯 Convert Now (เริ่มแปลงน้ำผึ้ง)", C.AmberDim, function()
+makeActionBtn(hiveQuickCard, 2, "Convert Now", C.AmberDim, function()
 	pcall(function() Events.ClientCall("PlayerHiveCommand", "ToggleHoneyMaking") end)
 end)
 
-local ssaCard = makeCard(hiveR, 3, "✨ SSA Missing Gifted Checklist")
-local ssaMissingLbl = makeLabel(ssaCard, 1, "กำลังโหลด...", C.Dim, 10)
+local ssaCard = makeCard(hiveR, 3, "SSA Missing Gifted Checklist")
+local ssaMissingLbl = makeLabel(ssaCard, 1, "Loading...", C.Dim, 12)
 
 -- ---------- TAB 3: TOYS & SHOP (AUTO-BLENDER + BADGES) ----------
-local blenderCard = makeCard(shopL, 1, "🧪 Auto-Blender (คราฟต์อัตโนมัติ)")
+local blenderCard = makeCard(shopL, 1, "Auto-Blender")
 local recipeIdx = 1
 for i, r in ipairs(RECIPE_LIST) do if r == CFG.BLENDER_RECIPE then recipeIdx = i end end
-local recipeBtn = makeActionBtn(blenderCard, 1, "สูตร: " .. CFG.BLENDER_RECIPE, C.CardAlt, function() end)
-makeStepper(blenderCard, 2, "จำนวนต่อรอบ", "", 1, 50, 1, function() return CFG.BLENDER_COUNT end, function(v) CFG.BLENDER_COUNT = v end)
-makeSwitch(blenderCard, 3, "Auto-Blender (สั่งคราฟต์เมื่อว่าง)", function() return CFG.AUTO_BLENDER end, function(v) CFG.AUTO_BLENDER = v end)
-local blenderNowBtn = makeActionBtn(blenderCard, 4, "⚡ สั่งคราฟต์ตอนนี้ทันที", C.AmberDim, function() end)
-local blenderStatusLbl = makeLabel(blenderCard, 5, "สถานะ: พร้อมใช้งาน", C.Dim, 10)
+local recipeBtn = makeActionBtn(blenderCard, 1, "Recipe: " .. CFG.BLENDER_RECIPE, C.CardAlt, function() end)
+makeStepper(blenderCard, 2, "Craft count", "", 1, 50, 1, function() return CFG.BLENDER_COUNT end, function(v) CFG.BLENDER_COUNT = v end)
+makeSwitch(blenderCard, 3, "Auto-Blender (craft when idle)", function() return CFG.AUTO_BLENDER end, function(v) CFG.AUTO_BLENDER = v end)
+local blenderNowBtn = makeActionBtn(blenderCard, 4, "Place Blender Order Now", C.AmberDim, function() end)
+local blenderStatusLbl = makeLabel(blenderCard, 5, "Status: Idle", C.Dim, 12)
 
-local badgeCard = makeCard(shopR, 1, "🏅 Badges & Quick Claims")
-makeSwitch(badgeCard, 1, "Auto Collect Badges (รับแบดจ์อัตโนมัติ)", function() return CFG.AUTO_BADGES end, function(v) CFG.AUTO_BADGES = v end)
-makeActionBtn(badgeCard, 2, "🏅 กดรับ Badges ที่พร้อมทั้งหมดตอนนี้", C.Green, function()
-	local claimed = 0
+local badgeCard = makeCard(shopR, 1, "Badges & Quick Claims")
+makeSwitch(badgeCard, 1, "Auto Collect Badges", function() return CFG.AUTO_BADGES end, function(v) CFG.AUTO_BADGES = v end)
+makeActionBtn(badgeCard, 2, "Collect All Ready Badges", C.Green, function()
 	pcall(function()
 		if BadgesMod and type(BadgesMod.List) == "table" then
 			for name in pairs(BadgesMod.List) do
 				pcall(function() Events.ClientCall("BadgeEvent", "Collect", name) end)
-				claimed += 1
 			end
 		end
 	end)
-	notify("Collect Badges", "ส่งคำขอรับ Badges ครบทุกหมวดแล้ว")
+	notify("Collect Badges", "Requested collection for all badges")
 end)
-makeLabel(badgeCard, 3, "Tip: เปิด Glue Dispenser + Memory Match + Planters ใน Atlas BSS ควบคู่ได้เลย", C.Dim, 9)
+makeLabel(badgeCard, 3, "Tip: Run Glue Dispenser, Memory Match, and Planters inside Atlas BSS alongside this.", C.Muted, 11)
 
 -- ---------- TAB 4: HUD & PERFORMANCE ----------
-local hudOptCard = makeCard(hudL, 1, "📊 Stats HUD")
-makeSwitch(hudOptCard, 1, "แสดง Floating Stats HUD (ขอบจอซ้าย)", function() return CFG.STATS_HUD end, function(v)
+local hudOptCard = makeCard(hudL, 1, "Stats HUD")
+makeSwitch(hudOptCard, 1, "Show Floating Stats HUD", function() return CFG.STATS_HUD end, function(v)
 	CFG.STATS_HUD = v
 	statsHud.Visible = v
 end)
-makeActionBtn(hudOptCard, 2, "🔄 รีเซ็ตตัวนับ Honey/ชม. & Session", C.CardAlt, function()
+makeActionBtn(hudOptCard, 2, "Reset Session & Honey/hr", C.CardAlt, function()
 	sessionStartTime = os.clock()
 	sessionStartHoney = getCoreVal("Honey")
 end)
 
-local perfCard = makeCard(hudR, 1, "⚡ Performance (สายเปิดหลายจอ)")
+local perfCard = makeCard(hudR, 1, "Performance")
 local paint3DSwitch = nil
 local function apply3DState(disabled)
 	CFG.DISABLE_3D = disabled
@@ -1066,50 +1082,50 @@ makeStepper(perfCard, 3, "FPS Cap", " fps", 10, 120, 5, function() return CFG.FP
 end)
 
 -- ---------- TAB 5: MOVEMENT & SERVER ----------
-local moveCard = makeCard(moveL, 1, "🏃 Movement")
+local moveCard = makeCard(moveL, 1, "Movement")
 makeSwitch(moveCard, 1, "Custom WalkSpeed", function() return CFG.SPEED_ON end, function(v) CFG.SPEED_ON = v end)
 makeStepper(moveCard, 2, "WalkSpeed", "", 16, 100, 4, function() return CFG.WALK_SPEED end, function(v) CFG.WALK_SPEED = v end)
 makeSwitch(moveCard, 3, "Custom JumpPower", function() return CFG.JUMP_ON end, function(v) CFG.JUMP_ON = v end)
 makeStepper(moveCard, 4, "JumpPower", "", 50, 140, 5, function() return CFG.JUMP_POWER end, function(v) CFG.JUMP_POWER = v end)
 makeSwitch(moveCard, 5, "Infinite Jump", function() return CFG.INF_JUMP end, function(v) CFG.INF_JUMP = v end)
 
-local tpCard = makeCard(moveR, 1, "📍 Field Teleport")
-local fieldSelBtn = makeActionBtn(tpCard, 1, "ทุ่ง: " .. FIELD_LIST[selectedFieldIdx], C.CardAlt, function() end)
-makeActionBtn(tpCard, 2, "⚡ วาร์ปไปทุ่งที่เลือก", C.Blue, function()
+local tpCard = makeCard(moveR, 1, "Field Teleport")
+local fieldSelBtn = makeActionBtn(tpCard, 1, "Field: " .. FIELD_LIST[selectedFieldIdx], C.CardAlt, function() end)
+makeActionBtn(tpCard, 2, "Teleport to Selected Field", C.Blue, function()
 	local fname = FIELD_LIST[selectedFieldIdx]
 	local fz = workspace:FindFirstChild("FlowerZones")
 	local z = fz and fz:FindFirstChild(fname)
 	local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
 	if z and z:IsA("BasePart") and hrp then
 		hrp.CFrame = z.CFrame + Vector3.new(0, 5, 0)
-		notify("Field Teleport", "วาร์ปไป " .. fname .. " แล้ว")
+		notify("Field Teleport", "Teleported to " .. fname)
 	end
 end)
 
-local srvCard = makeCard(moveR, 2, "🌐 Server & Safety")
-makeSwitch(srvCard, 1, "Anti-AFK (กันเตะหลุด 20 นาที)", function() return CFG.ANTI_AFK end, function(v) CFG.ANTI_AFK = v end)
-makeActionBtn(srvCard, 2, "🔁 Rejoin Server เดิม", C.CardAlt, function()
+local srvCard = makeCard(moveR, 2, "Server & Safety")
+makeSwitch(srvCard, 1, "Anti-AFK (20m idle guard)", function() return CFG.ANTI_AFK end, function(v) CFG.ANTI_AFK = v end)
+makeActionBtn(srvCard, 2, "Rejoin Current Server", C.CardAlt, function()
 	pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer) end)
 end)
 
 -- ---------- TAB 6: ATLAS GUIDE ----------
-local atlasCardL = makeCard(atlasL, 1, "⚙️ ตั้งค่า Atlas BSS (Farming + Quests)")
+local atlasCardL = makeCard(atlasL, 1, "Atlas BSS (Farming + Quests)")
 makeLabel(atlasCardL, 1, table.concat({
-	"• Farming → Field: Pine Tree Forest",
-	"• สวม Bubble Mask ตอนฟาร์ม Pine Tree",
-	"• Farming → Autofarm + Face Bubbles + Auto Convert (95–100%)",
-	"• Quests → Auto Complete Quests: เปิด",
-	"• Auto Claim: Spirit Bear, Science Bear, Polar Bear, Onett, Panda Bear",
-	"• Best Blue Field: Pine Tree Forest",
-}, "\n"), C.Text, 10)
+	"- Farming -> Field: Pine Tree Forest",
+	"- Wear Bubble Mask while farming Pine Tree",
+	"- Farming -> Autofarm + Face Bubbles + Auto Convert (95-100%)",
+	"- Quests -> Auto Complete Quests: ON",
+	"- Auto Claim: Spirit, Science, Polar, Onett, Panda",
+	"- Best Blue Field: Pine Tree Forest",
+}, "\n"), C.Text, 12)
 
-local atlasCardR = makeCard(atlasR, 1, "⚙️ ตั้งค่า Atlas BSS (Combat + Planters + Toys)")
+local atlasCardR = makeCard(atlasR, 1, "Atlas BSS (Combat + Planters + Toys)")
 makeLabel(atlasCardR, 1, table.concat({
-	"• Combat → Wait For Baby Love + King Beetle + Tunnel Bear + Coconut Crab",
-	"• Planters → วน Blue Clay / Red Clay / Plastic เก็บ Comforting + Motivating + Satisfying",
-	"• Toys → Auto Toys + Glue Dispenser + Wealth Clock + Memory Match",
-	"• Settings → Use Red Cannon + Use Glider + Auto Rejoin",
-}, "\n"), C.Text, 10)
+	"- Combat -> Wait For Baby Love + King Beetle + Tunnel Bear + Coconut Crab",
+	"- Planters -> Cycle Blue Clay / Red Clay / Plastic for Comforting + Motivating + Satisfying",
+	"- Toys -> Auto Toys + Glue Dispenser + Wealth Clock + Memory Match",
+	"- Settings -> Use Red Cannon + Use Glider + Auto Rejoin",
+}, "\n"), C.Text, 12)
 
 -- =========================================================
 -- WIRE DYNAMIC BUTTONS & HIVE/BLENDER ACTIONS
@@ -1117,33 +1133,33 @@ makeLabel(atlasCardR, 1, table.concat({
 table.insert(connections, feedFoodBtn.Activated:Connect(function()
 	feedFoodIdx = (feedFoodIdx % #FOOD_LIST) + 1
 	CFG.FEED_FOOD = FOOD_LIST[feedFoodIdx]
-	feedFoodBtn.Text = "อาหาร: " .. CFG.FEED_FOOD
+	feedFoodBtn.Text = "Food: " .. CFG.FEED_FOOD
 	saveCfg()
 end))
 table.insert(connections, recipeBtn.Activated:Connect(function()
 	recipeIdx = (recipeIdx % #RECIPE_LIST) + 1
 	CFG.BLENDER_RECIPE = RECIPE_LIST[recipeIdx]
-	recipeBtn.Text = "สูตร: " .. CFG.BLENDER_RECIPE
+	recipeBtn.Text = "Recipe: " .. CFG.BLENDER_RECIPE
 	saveCfg()
 end))
 table.insert(connections, fieldSelBtn.Activated:Connect(function()
 	selectedFieldIdx = (selectedFieldIdx % #FIELD_LIST) + 1
-	fieldSelBtn.Text = "ทุ่ง: " .. FIELD_LIST[selectedFieldIdx]
+	fieldSelBtn.Text = "Field: " .. FIELD_LIST[selectedFieldIdx]
 end))
 
 local function setHiveStatus(msg)
 	hiveStatusMsg = msg
-	hiveStatusLbl.Text = "สถานะ: " .. msg
+	hiveStatusLbl.Text = "Status: " .. msg
 end
 
 local function updateRollSlotLabel()
 	if #rollCandidates == 0 then
-		rollSlotLbl.Text = "ช่องเป้าหมาย: ไม่พบช่อง Ungifted"
+		rollSlotLbl.Text = "Target slot: No ungifted slots found"
 		return
 	end
 	if rollSlotIndex > #rollCandidates then rollSlotIndex = 1 end
 	local c = rollCandidates[rollSlotIndex]
-	rollSlotLbl.Text = string.format("ช่อง [%d/%d]: (%d,%d) %s Lv.%d", rollSlotIndex, #rollCandidates, c.x, c.y, c.type, c.lvl)
+	rollSlotLbl.Text = string.format("Slot [%d/%d]: (%d,%d) %s Lv.%d", rollSlotIndex, #rollCandidates, c.x, c.y, c.type, c.lvl)
 end
 
 table.insert(connections, rollNextBtn.Activated:Connect(function()
@@ -1162,12 +1178,12 @@ local function placeBlenderOrderOnce()
 	end)
 	if ok and res then
 		pcall(function() ClientStatCache:Set("BlenderState", res) end)
-		blenderStatusMsg = string.format("สั่งคราฟต์ %s ×%d แล้ว!", CFG.BLENDER_RECIPE, CFG.BLENDER_COUNT)
-		blenderStatusLbl.Text = "สถานะ: " .. blenderStatusMsg
+		blenderStatusMsg = string.format("Ordered %s x%d", CFG.BLENDER_RECIPE, CFG.BLENDER_COUNT)
+		blenderStatusLbl.Text = "Status: " .. blenderStatusMsg
 		return true
 	end
-	blenderStatusMsg = "สั่งไม่สำเร็จ (Blender ไม่ว่าง หรือวัตถุดิบไม่พอ)"
-	blenderStatusLbl.Text = "สถานะ: " .. blenderStatusMsg
+	blenderStatusMsg = "Failed (Blender busy or missing mats)"
+	blenderStatusLbl.Text = "Status: " .. blenderStatusMsg
 	return false
 end
 table.insert(connections, blenderNowBtn.Activated:Connect(function()
@@ -1177,12 +1193,12 @@ end))
 table.insert(connections, feedStartBtn.Activated:Connect(function()
 	if hiveJobActive then
 		hiveJobActive = false
-		setHiveStatus("กำลังหยุดงาน...")
+		setHiveStatus("Stopping...")
 		return
 	end
 	hiveJobActive = true
 	feedStartBtn.BackgroundColor3 = C.Red
-	feedStartBtn.Text = "⏹ หยุดป้อนอาหาร"
+	feedStartBtn.Text = "Stop Auto Level"
 	task.spawn(function()
 		pcall(function()
 			while running and hiveJobActive do
@@ -1193,7 +1209,7 @@ table.insert(connections, feedStartBtn.Activated:Connect(function()
 				local keepMin = (food == "Treat") and 0 or CFG.KEEP_CRAFT_FRUIT
 				local avail = owned - keepMin
 				if avail < 10 then
-					setHiveStatus(string.format("หยุด: %s เหลือ %d (สำรองคราฟต์ %d)", food, owned, keepMin))
+					setHiveStatus(string.format("Stopped: %s left %d (reserved %d)", food, owned, keepMin))
 					break
 				end
 				local cells = getHiveCells(stats)
@@ -1206,12 +1222,12 @@ table.insert(connections, feedStartBtn.Activated:Connect(function()
 					end
 				end
 				if not lowest then
-					setHiveStatus("ผึ้งทุกตัวถึง Lv." .. CFG.FEED_TARGET_LV .. " ครบแล้ว!")
-					notify("Hive Auto-Level", "อัปผึ้งถึง Lv." .. CFG.FEED_TARGET_LV .. " ครบทั้งรัง!")
+					setHiveStatus("All bees reached Lv." .. CFG.FEED_TARGET_LV .. "!")
+					notify("Hive Auto-Level", "All bees reached Lv." .. CFG.FEED_TARGET_LV)
 					break
 				end
 				local amt = math.min(CFG.FEED_BATCH, avail)
-				setHiveStatus(string.format("ป้อน %d %s → (%d,%d) %s Lv.%d", amt, food, lowest.x, lowest.y, lowest.type, lowest.lvl))
+				setHiveStatus(string.format("Feeding %d %s -> (%d,%d) %s Lv.%d", amt, food, lowest.x, lowest.y, lowest.type, lowest.lvl))
 				local newCnt, resOk, newHc = Events.ClientCall("ConstructHiveCellFromEgg", lowest.x, lowest.y, food, amt, false, nil)
 				if resOk then
 					pcall(function()
@@ -1219,7 +1235,7 @@ table.insert(connections, feedStartBtn.Activated:Connect(function()
 						if type(newHc) == "table" then ClientStatCache:Set("Honeycomb", newHc) end
 					end)
 				else
-					setHiveStatus("ป้อนไม่สำเร็จ (เช็กว่าอยู่ใกล้รัง)")
+					setHiveStatus("Feed failed (stand closer to hive)")
 					break
 				end
 				task.wait(0.32)
@@ -1227,24 +1243,24 @@ table.insert(connections, feedStartBtn.Activated:Connect(function()
 		end)
 		hiveJobActive = false
 		feedStartBtn.BackgroundColor3 = C.Green
-		feedStartBtn.Text = "▶ เริ่มป้อนอาหารอัปเลเวล"
+		feedStartBtn.Text = "Start Auto Level"
 	end)
 end))
 
 table.insert(connections, rollStartBtn.Activated:Connect(function()
 	if hiveJobActive then
 		hiveJobActive = false
-		setHiveStatus("กำลังหยุดสุ่ม...")
+		setHiveStatus("Stopping roller...")
 		return
 	end
 	local target = rollCandidates[rollSlotIndex]
 	if not target then
-		setHiveStatus("ไม่พบช่อง Ungifted")
+		setHiveStatus("No ungifted slots found")
 		return
 	end
 	hiveJobActive = true
 	rollStartBtn.BackgroundColor3 = C.Red
-	rollStartBtn.Text = "⏹ หยุดสุ่มทันที"
+	rollStartBtn.Text = "Stop Roller"
 	task.spawn(function()
 		local tries = 0
 		pcall(function()
@@ -1256,17 +1272,17 @@ table.insert(connections, rollStartBtn.Activated:Connect(function()
 				local isG = false
 				pcall(function() isG = BeeStats.HasTrait(cell, "Gifted") == true end)
 				if isG then
-					setHiveStatus("🎉 ติด Gifted " .. tostring(cell.Type) .. " แล้ว! (ใช้ " .. tries .. " รอบ)")
-					notify("🎉 Gifted Stop!", "ติด Gifted " .. tostring(cell.Type) .. " ที่ (" .. target.x .. "," .. target.y .. ")")
+					setHiveStatus("Gifted " .. tostring(cell.Type) .. " rolled! (" .. tries .. " tries)")
+					notify("Gifted Stop!", "Rolled Gifted " .. tostring(cell.Type) .. " at (" .. target.x .. "," .. target.y .. ")")
 					break
 				end
 				local useItem = (cell.Type == "Basic") and "RoyalJelly" or "Basic"
 				if getEggCount(stats, useItem) <= 0 then
-					setHiveStatus("หยุด: " .. useItem .. " หมด!")
+					setHiveStatus("Stopped: out of " .. useItem)
 					break
 				end
 				tries += 1
-				setHiveStatus(string.format("สุ่ม #%d: %s → (%d,%d)", tries, useItem, target.x, target.y))
+				setHiveStatus(string.format("Roll #%d: %s -> (%d,%d)", tries, useItem, target.x, target.y))
 				local newCnt, resOk, newHc, newDisc = Events.ClientCall("ConstructHiveCellFromEgg", target.x, target.y, useItem, 1, false, nil)
 				if resOk then
 					pcall(function()
@@ -1275,7 +1291,7 @@ table.insert(connections, rollStartBtn.Activated:Connect(function()
 						if type(newDisc) == "table" then ClientStatCache:Set("DiscoveredBees", newDisc) end
 					end)
 				else
-					setHiveStatus("สุ่มไม่สำเร็จ — หยุดเพื่อความปลอดภัย")
+					setHiveStatus("Roll failed - stopped safely")
 					break
 				end
 				task.wait(0.32)
@@ -1283,7 +1299,7 @@ table.insert(connections, rollStartBtn.Activated:Connect(function()
 		end)
 		hiveJobActive = false
 		rollStartBtn.BackgroundColor3 = C.Blue
-		rollStartBtn.Text = "▶ เริ่มสุ่ม Gifted Basic Bee"
+		rollStartBtn.Text = "Start Gifted Basic Roller"
 	end)
 end))
 
@@ -1427,7 +1443,7 @@ local function refreshUI()
 	hudRateVal.Text = "+" .. fmtNum(rateHr) .. "/hr"
 	hudEarnedVal.Text = "+" .. fmtNum(earned)
 	hudSessionVal.Text = fmtDuration(elapsed)
-	miniPill.Text = string.format("🐝 %s (+%s/hr) · %d%% · F8", fmtNum(honey), fmtNum(rateHr), pct)
+	miniPill.Text = string.format("BSS  |  %s (+%s/hr)  |  %d%%  |  F8", fmtNum(honey), fmtNum(rateHr), pct)
 
 	if not stats then return end
 
@@ -1464,23 +1480,23 @@ local function refreshUI()
 	local eqAcc = type(stats.EquippedAccessories) == "table" and stats.EquippedAccessories or {}
 	local nextStep = ""
 	if eqAcc.Hat == "Fire Mask" and fieldName == "Pine Tree Forest" and hasAccessory(stats, "Bubble Mask") then
-		nextStep = "⚡ สลับใส่ Bubble Mask! (ยืน Pine Tree อยู่)"
+		nextStep = "Equip Bubble Mask! (Farming Pine Tree)"
 	elseif not hasAccessory(stats, "Petal Wand") and not hasAccessory(stats, "Petal Belt") then
-		nextStep = "🎯 ปิด Spirit Bear เควสต์ 10 → รับ Spirit Petal แรก"
+		nextStep = "Finish Spirit Bear Quest 10 -> 1st Spirit Petal"
 	elseif not hasAccessory(stats, "Diamond Mask") then
-		nextStep = string.format("🎯 เก็บ Diamond Mask (Egg %d/5, BlueExt %d/250)", getEggCount(stats, "Diamond"), getEggCount(stats, "BlueExtract"))
+		nextStep = string.format("Save for Diamond Mask (Eggs %d/5, BlueExt %d/250)", getEggCount(stats, "Diamond"), getEggCount(stats, "BlueExtract"))
 	elseif not hasAccessory(stats, "Coconut Canister") then
-		nextStep = string.format("🎯 เก็บ Coconut Canister (TropDrink %d/150)", getEggCount(stats, "TropicalDrink"))
+		nextStep = string.format("Save for Coconut Canister (TropDrink %d/150)", getEggCount(stats, "TropicalDrink"))
 	elseif ssaCount < 40 then
-		nextStep = string.format("🎯 ปั่น SSA Gifted ให้ครบ (%d/40)", ssaCount)
+		nextStep = string.format("Push SSA Gifted Types (%d / 40)", ssaCount)
 	else
-		nextStep = "🏆 ครบ SSA! สุ่ม Pop Star → Blue Hive เต็มตัว"
+		nextStep = "SSA Ready! Roll Pop Star -> Full Blue Hive"
 	end
 	nextStepLbl.Text = nextStep
 	hudNextVal.Text = nextStep
 
 	gearMatLbl.Text = string.format(
-		"อาวุธ: %s | หมวก: %s\nกระเป๋า: %s | เข็มขัด: %s\nTicket:%d | DiaEgg:%d | StarJ:%d | Treat:%s\nBlueE:%d | RedE:%d | Oil:%d | Glue:%d | Glit:%d | Trop:%d",
+		"Tool: %s  |  Mask: %s\nBag: %s  |  Belt: %s\nTickets: %d  |  DiaEgg: %d  |  StarJ: %d  |  Treats: %s\nBlueE: %d  |  RedE: %d  |  Oil: %d  |  Glue: %d  |  Glit: %d  |  Trop: %d",
 		tostring(stats.EquippedCollector or "-"), tostring(eqAcc.Hat or "-"),
 		tostring(eqAcc.Container or "-"), tostring(eqAcc.Belt or "-"),
 		getEggCount(stats, "Ticket"), getEggCount(stats, "Diamond"), getEggCount(stats, "StarJelly"), fmtNum(getEggCount(stats, "Treat")),
@@ -1492,14 +1508,14 @@ local function refreshUI()
 		local lbl = goalLabels[g.id]
 		if lbl then
 			if g.ownedCheck(stats) then
-				lbl.Text = "✅ สำเร็จ / มีแล้ว!"
+				lbl.Text = "[OWNED] Completed"
 				lbl.TextColor3 = C.GreenHi
 			else
 				local parts, allOk = {}, true
 				for _, r in ipairs(g.reqs) do
 					local cur = (r.kind == "honey") and honey or ((r.kind == "ssa") and ssaCount or getEggCount(stats, r.key))
 					if cur < r.need then allOk = false end
-					local icon = (cur >= r.need) and "✓" or "•"
+					local icon = (cur >= r.need) and "[OK]" or "[-]"
 					table.insert(parts, string.format("%s %s: %s / %s", icon, r.label, (r.kind == "honey" and fmtNum(cur) or tostring(cur)), (r.kind == "honey" and fmtNum(r.need) or tostring(r.need))))
 				end
 				lbl.Text = table.concat(parts, "\n")
@@ -1509,12 +1525,12 @@ local function refreshUI()
 	end
 
 	local dupList, lowCnt = {}, 0
-	for bt, cnt in pairs(typeCounts) do if cnt >= 2 then table.insert(dupList, bt .. "×" .. cnt) end end
+	for bt, cnt in pairs(typeCounts) do if cnt >= 2 then table.insert(dupList, bt .. " x" .. cnt) end end
 	table.sort(dupList)
 	for _, c in ipairs(cells) do if c.lvl < CFG.FEED_TARGET_LV then lowCnt += 1 end end
 	hiveSummaryLbl.Text = string.format(
-		"ผึ้ง: %d (Gifted:%d | SSA:%d/40) | <Lv.%d: %d ตัว\nตัวซ้ำ: %s",
-		#cells, giftedCnt, ssaCount, CFG.FEED_TARGET_LV, lowCnt, (#dupList > 0 and table.concat(dupList, ", ") or "-")
+		"Bees: %d (Gifted: %d | SSA: %d/40) | Below Lv.%d: %d\nDuplicates: %s",
+		#cells, giftedCnt, ssaCount, CFG.FEED_TARGET_LV, lowCnt, (#dupList > 0 and table.concat(dupList, ", ") or "None")
 	)
 
 	local missLines = {}
@@ -1524,7 +1540,7 @@ local function refreshUI()
 			table.insert(missLines, string.format("[%s %d] %s", rar, #arr, table.concat(arr, ", ")))
 		end
 	end
-	ssaMissingLbl.Text = (#missLines > 0) and table.concat(missLines, "\n") or "🎉 ครบทุก Gifted แล้ว!"
+	ssaMissingLbl.Text = (#missLines > 0) and table.concat(missLines, "\n") or "All Gifted Bee types discovered!"
 end
 
 -- Background automation thread (Auto-Blender, Auto-Badges, Auto-Buy, Hide Other Bees)
@@ -1609,4 +1625,4 @@ end
 
 selectTab("roadmap")
 pcall(refreshUI)
-notify("🐝 BSS Personal Hub v2.0", "พร้อมใช้งาน (F8 เปิด/ย่อ · F7 ปิด/เปิด 3D)")
+notify("BSS Companion v2.0", "Loaded (F8 toggle UI · F7 toggle 3D)")

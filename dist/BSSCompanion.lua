@@ -172,13 +172,14 @@ local CFG = {
 	MAX_BASIC_EGG_PRICE = 10000000,
 	-- Blender
 	AUTO_BLENDER = false,
-	BLENDER_RECIPE = "BlueExtract",
-	BLENDER_COUNT = 5,
+	BLENDER_RECIPE = "AUTO (Diamond Mask)",
+	BLENDER_COUNT = 10,
 	-- Badges & Smart Director
 	AUTO_BADGES = true,
 	SMART_MASK = true,
 	SMART_TOOL = true,
 	PETAL_CATCHER = false,
+	CHASE_BEESMAS_PLANTS = true,
 	AUTO_STICKER_INBOX = true,
 	AUTO_TURNIN_QUESTS = true,
 	-- Movement
@@ -347,7 +348,7 @@ local fpsFrames = 0
 local fpsT0 = os.clock()
 
 local FOOD_LIST = { "Treat", "SunflowerSeed", "Strawberry", "Pineapple", "Blueberry", "Bitterberry", "GingerbreadBear" }
-local RECIPE_LIST = { "BlueExtract", "RedExtract", "Oil", "Enzymes", "Glue", "Glitter", "TropicalDrink", "MoonCharm", "Gumdrops", "StarJelly", "SoftWax", "HardWax" }
+local RECIPE_LIST = { "AUTO (Diamond Mask)", "Oil", "BlueExtract", "Glitter", "RedExtract", "Enzymes", "Glue", "TropicalDrink", "MoonCharm", "Gumdrops", "StarJelly", "SoftWax", "HardWax" }
 local FIELD_LIST = {
 	"Pine Tree Forest", "Sunflower Field", "Dandelion Field", "Mushroom Field", "Blue Flower Field",
 	"Clover Field", "Strawberry Field", "Spider Field", "Bamboo Field", "Pineapple Patch",
@@ -1230,10 +1231,29 @@ makeLabel(badgeCard, 5, "Safe: Never deletes Beequips or spends Boost codes/Tick
 local directorCard = makeCard(shopR, 2, "Smart Auto-Director (Brain Upgrade)")
 makeSwitch(directorCard, 1, "Smart Auto-Mask (Blue/Red/White field)", function() return CFG.SMART_MASK end, function(v) CFG.SMART_MASK = v end)
 makeSwitch(directorCard, 2, "Smart Auto-Tool (Restore best tool)", function() return CFG.SMART_TOOL end, function(v) CFG.SMART_TOOL = v end)
-makeSwitch(directorCard, 3, "Auto-Catch Bloom Petals (100% catch)", function() return CFG.PETAL_CATCHER end, function(v) CFG.PETAL_CATCHER = v end)
-makeSwitch(directorCard, 4, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
-makeSwitch(directorCard, 5, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
-local directorStatusLbl = makeLabel(directorCard, 6, "Director: Active (Mask + Tool + Petal Catcher + Inbox + Quest)", C.GreenHi, 11)
+makeSwitch(directorCard, 3, "Auto-Chase Bamboo Shoot / Rosebud", function() return CFG.CHASE_BEESMAS_PLANTS end, function(v) CFG.CHASE_BEESMAS_PLANTS = v end)
+makeSwitch(directorCard, 4, "Auto-Catch Bloom Petals (100% catch)", function() return CFG.PETAL_CATCHER end, function(v) CFG.PETAL_CATCHER = v end)
+makeSwitch(directorCard, 5, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
+makeSwitch(directorCard, 6, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
+local directorStatusLbl = makeLabel(directorCard, 7, "Director: Active (Mask + Tool + Beesmas Plants + Inbox + Quest)", C.GreenHi, 11)
+
+-- Beesmas 2026 Special Plant Finder (Bamboo Shoot / Rosebud inside workspace.Happenings.PoppablePlants)
+local function findBeesmasSpecialPlant()
+	local hap = workspace:FindFirstChild("Happenings")
+	local plants = hap and hap:FindFirstChild("PoppablePlants")
+	if not plants then return nil end
+	for _, model in ipairs(plants:GetChildren()) do
+		local n = string.lower(model.Name)
+		if string.find(n, "bamboo", 1, true) or string.find(n, "rosebud", 1, true) then
+			local core = (model:IsA("BasePart") and model)
+				or (model:IsA("Model") and (model.PrimaryPart or model:FindFirstChild("CorePart") or model:FindFirstChildWhichIsA("BasePart")))
+			if core then
+				return core.Position, model.Name
+			end
+		end
+	end
+	return nil
+end
 
 -- Live Falling Bloom Petal Finder (verified from LocalFX.PluckedPetal: workspace.Particles -> PetalPart without CollectSound!)
 local function findLowestUncaughtPetal(fieldName)
@@ -1633,16 +1653,53 @@ table.insert(connections, rollNextBtn.Activated:Connect(function()
 	end
 end))
 
+local function pickDiamondMaskRecipe(stats)
+	if not stats then return nil, 0 end
+	local rj = getEggCount(stats, "RoyalJelly")
+	local oil = getEggCount(stats, "Oil")
+	local blueE = getEggCount(stats, "BlueExtract")
+	local glit = getEggCount(stats, "Glitter")
+	local sf = getEggCount(stats, "SunflowerSeed")
+	local bb = getEggCount(stats, "Blueberry")
+	local mc = getEggCount(stats, "MoonCharm")
+	local mb = getEggCount(stats, "MagicBean")
+
+	if oil < 150 and sf >= 50 and rj >= 10 then
+		local maxC = math.min(CFG.BLENDER_COUNT, 150 - oil, math.floor(sf / 50), math.floor(rj / 10))
+		if maxC >= 1 then return "Oil", maxC end
+	end
+	if blueE < 250 and bb >= 50 and rj >= 10 then
+		local maxC = math.min(CFG.BLENDER_COUNT, 250 - blueE, math.floor(bb / 50), math.floor(rj / 10))
+		if maxC >= 1 then return "BlueExtract", maxC end
+	end
+	if glit < 100 and mc >= 25 and mb >= 1 then
+		local maxC = math.min(CFG.BLENDER_COUNT, 100 - glit, math.floor(mc / 25), mb)
+		if maxC >= 1 then return "Glitter", maxC end
+	end
+	return nil, 0
+end
+
 local function placeBlenderOrderOnce()
+	local targetRecipe = CFG.BLENDER_RECIPE
+	local targetCount = CFG.BLENDER_COUNT
+	if targetRecipe == "AUTO (Diamond Mask)" then
+		local autoR, autoC = pickDiamondMaskRecipe(getStats())
+		if not autoR then
+			blenderStatusMsg = "AUTO: Waiting for fruits/MoonCharm"
+			blenderStatusLbl.Text = "Status: " .. blenderStatusMsg
+			return false
+		end
+		targetRecipe, targetCount = autoR, autoC
+	end
 	local ok, res = pcall(function()
 		return Events.ClientCall("BlenderCommand", "PlaceOrder", {
-			Recipe = CFG.BLENDER_RECIPE,
-			Count = CFG.BLENDER_COUNT,
+			Recipe = targetRecipe,
+			Count = targetCount,
 		})
 	end)
 	if ok and res then
 		pcall(function() ClientStatCache:Set("BlenderState", res) end)
-		blenderStatusMsg = string.format("Ordered %s x%d", CFG.BLENDER_RECIPE, CFG.BLENDER_COUNT)
+		blenderStatusMsg = string.format("Ordered %s x%d", targetRecipe, targetCount)
 		blenderStatusLbl.Text = "Status: " .. blenderStatusMsg
 		return true
 	end
@@ -1883,37 +1940,62 @@ table.insert(connections, RunService.RenderStepped:Connect(function()
 	end
 end))
 
--- Fast Auto-Catch Bloom Petals loop (catches falling PetalParts right before they hit the ground!)
+-- Fast Auto-Catch Bloom Petals + Auto-Chase Bamboo Shoot / Rosebud loop
 local petalCatchCount = 0
+local lastBeesmasPlantName = nil
 table.insert(threads, task.spawn(function()
 	while running do
-		if CFG.PETAL_CATCHER and not smartCrabActive then
+		if not smartCrabActive then
 			pcall(function()
 				local cap = math.max(1, getCoreVal("Capacity"))
-				if (getCoreVal("Pollen") / cap) < 0.96 then
-					local char = LocalPlayer.Character
-					local hrp = char and char:FindFirstChild("HumanoidRootPart")
-					local hum = char and char:FindFirstChildOfClass("Humanoid")
-					if hrp and hum and hum.Health > 0 then
-						local fName = getCurrentField()
-						local petal, fieldTopY = findLowestUncaughtPetal(fName)
-						if petal and petal.Parent then
-							local pp = petal.Position
-							local distXZ = math.sqrt((pp.X - hrp.Position.X) ^ 2 + (pp.Z - hrp.Position.Z) ^ 2)
-							if pp.Y <= fieldTopY + 15 and distXZ > 3 then
-								hrp.AssemblyLinearVelocity = Vector3.zero
-								hrp.CFrame = CFrame.new(pp.X, fieldTopY + 3.0, pp.Z)
-								petalCatchCount += 1
-								directorStatusLbl.Text = string.format("Petal Catcher: Caught in %s (#%d)", fName, petalCatchCount)
-							elseif distXZ > 3 then
-								hum:MoveTo(Vector3.new(pp.X, fieldTopY + 2, pp.Z))
-							end
+				local bagPct = getCoreVal("Pollen") / cap
+				local char = LocalPlayer.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if not hrp or not hum or hum.Health <= 0 or bagPct >= 0.94 then return end
+
+				-- 1) Priority: Auto-Chase Beesmas 2026 Bamboo Shoot / Rosebud (free Blue/Red Extracts!)
+				if CFG.CHASE_BEESMAS_PLANTS then
+					local spPos, spName = findBeesmasSpecialPlant()
+					if spPos then
+						if spName ~= lastBeesmasPlantName then
+							lastBeesmasPlantName = spName
+							notify("Beesmas Plant!", "Chasing " .. tostring(spName) .. " for free Extracts!")
+						end
+						local dist = (spPos - hrp.Position).Magnitude
+						if dist > 45 then
+							hrp.AssemblyLinearVelocity = Vector3.zero
+							hrp.CFrame = CFrame.new(spPos.X, spPos.Y + 4, spPos.Z)
+						elseif dist > 5 then
+							hum:MoveTo(spPos)
+						end
+						directorStatusLbl.Text = "Beesmas Plant: Farming " .. tostring(spName)
+						return
+					else
+						lastBeesmasPlantName = nil
+					end
+				end
+
+				-- 2) Optional: Auto-Catch Falling Bloom Petals
+				if CFG.PETAL_CATCHER then
+					local fName = getCurrentField()
+					local petal, fieldTopY = findLowestUncaughtPetal(fName)
+					if petal and petal.Parent then
+						local pp = petal.Position
+						local distXZ = math.sqrt((pp.X - hrp.Position.X) ^ 2 + (pp.Z - hrp.Position.Z) ^ 2)
+						if pp.Y <= fieldTopY + 15 and distXZ > 3 then
+							hrp.AssemblyLinearVelocity = Vector3.zero
+							hrp.CFrame = CFrame.new(pp.X, fieldTopY + 3.0, pp.Z)
+							petalCatchCount += 1
+							directorStatusLbl.Text = string.format("Petal Catcher: Caught in %s (#%d)", fName, petalCatchCount)
+						elseif distXZ > 3 then
+							hum:MoveTo(Vector3.new(pp.X, fieldTopY + 2, pp.Z))
 						end
 					end
 				end
 			end)
 		end
-		task.wait(0.08)
+		task.wait(0.12)
 	end
 end))
 

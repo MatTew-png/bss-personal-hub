@@ -33,6 +33,7 @@ pcall(function()
 			bubbles = true,
 			blooms = true,
 			petals = true,
+			leaves = true,
 			clouds = true,
 			coconuts = true,
 			showers = true,

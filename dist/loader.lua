@@ -34,7 +34,7 @@ pcall(function()
 			blooms = true,
 			petals = true,
 			leaves = true,
-			clouds = true,
+			clouds = false,
 			coconuts = true,
 			showers = true,
 			combo = true,

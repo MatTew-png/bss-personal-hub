@@ -1299,10 +1299,10 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 		local fPos = cocoField.Position
 		local halfX = cocoField.Size.X * 0.5
 		local halfZ = cocoField.Size.Z * 0.5
-		local safeHalfX = math.max(8, halfX - 8)
-		local safeHalfZ = math.max(8, halfZ - 8)
+		local safeHalfX = math.max(8, halfX * 0.45)
+		local safeHalfZ = math.max(8, halfZ * 0.45)
 		local fieldTopY = fPos.Y + cocoField.Size.Y * 0.5
-		local hoverY = fieldTopY + 24.0
+		local hoverY = fieldTopY + 19.0
 
 		destroyCrabPlatform()
 		crabPlatform = make("Part", {

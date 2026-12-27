@@ -30,6 +30,7 @@ end
 killPrev()
 
 local Players = game:GetService("Players")
+local LogService = game:GetService("LogService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local StarterGui = game:GetService("StarterGui")
@@ -2027,12 +2028,35 @@ table.insert(connections, dumpReportBtn.Activated:Connect(function()
 	task.spawn(function() dumpLiveSnapshot(true) end)
 end))
 
+-- Live Console Log Mirror (writes last 120 LogService lines to bss_live_log_<UserId>.txt for instant debugging!)
+local liveLogLines = {}
+local liveLogDirty = false
+local LIVE_LOG_FILE = "bss_live_log_" .. tostring(LocalPlayer.UserId) .. ".txt"
+table.insert(connections, LogService.MessageOut:Connect(function(msg, msgType)
+	local tag = "INFO"
+	if msgType == Enum.MessageType.MessageWarning then tag = "WARN"
+	elseif msgType == Enum.MessageType.MessageError then tag = "ERR"
+	end
+	local line = string.format("[%s] [%s] %s", os.date("%H:%M:%S"), tag, tostring(msg))
+	table.insert(liveLogLines, line)
+	if #liveLogLines > 120 then
+		table.remove(liveLogLines, 1)
+	end
+	liveLogDirty = true
+end))
+
 -- Background automation thread (Auto-Blender, Auto-Badges, Auto-Buy, Hide Other Bees, Anti-Stuck)
 local stuckLastPos = nil
 local stuckTimer = 0
 table.insert(threads, task.spawn(function()
 	while running do
 		pcall(refreshUI)
+		if liveLogDirty and type(writefile) == "function" then
+			liveLogDirty = false
+			pcall(function()
+				writefile(LIVE_LOG_FILE, table.concat(liveLogLines, "\n"))
+			end)
+		end
 		if CFG.ANTI_STUCK and not smartCrabActive then
 			pcall(function()
 				local char = LocalPlayer.Character

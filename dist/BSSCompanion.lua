@@ -1320,14 +1320,29 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 end))
 
 -- ---------- TAB 6: ATLAS GUIDE ----------
-local atlasCardL = makeCard(atlasL, 1, "Atlas BSS (Farming + Quests)")
-makeLabel(atlasCardL, 1, table.concat({
-	"- Farming -> Field: Pine Tree Forest",
-	"- Wear Bubble Mask while farming Pine Tree",
-	"- Farming -> Autofarm + Face Bubbles + Auto Convert (95-100%)",
-	"- Quests -> Auto Complete Quests: ON",
-	"- Auto Claim: Spirit, Science, Polar, Onett, Panda",
-	"- Best Blue Field: Pine Tree Forest",
+local atlasCardL = makeCard(atlasL, 1, "Atlas v1.0 Auto-Max Preset (1-Click)")
+makeActionBtn(atlasCardL, 1, "Copy Atlas v1.0 Auto-Max JSON", C.AmberDim, function()
+	task.spawn(function()
+		local ok, body = pcall(function()
+			return game:HttpGet("https://raw.githubusercontent.com/MatTew-png/bss-personal-hub/main/dist/atlas_v1_auto_max.json?t=" .. tostring(os.time()))
+		end)
+		if ok and type(body) == "string" and #body > 100 then
+			if type(setclipboard) == "function" then
+				setclipboard(body)
+				notify("Atlas Preset Copied!", "Paste into Atlas -> Config -> Import Config and press Enter")
+			else
+				notify("Clipboard Unavailable", "Use dist/atlas_v1_auto_max.json from GitHub")
+			end
+		else
+			notify("Download Failed", "Could not fetch atlas_v1_auto_max.json")
+		end
+	end)
+end)
+makeLabel(atlasCardL, 2, table.concat({
+	"- Farming: Pine Tree Forest + Bubble Mask + Auto Convert (98%)",
+	"- Quests: ALL 13 NPCs + Beesmas/Xmas Event Quests + Auto Claim",
+	"- Minigames: All 5 Memory Matches (Basic/Mega/Night/Extreme/Winter)",
+	"- Toys: All 9 Free Dispensers + All Beesmas Toys + Nectar Planters",
 }, "\n"), C.Text, 12)
 
 local atlasCardR = makeCard(atlasR, 1, "Atlas BSS (Combat + Planters + Toys)")

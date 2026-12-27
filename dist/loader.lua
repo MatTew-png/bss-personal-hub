@@ -113,10 +113,11 @@ pcall(function()
 			memorymatch_night = true,
 			memorymatch_extreme = true,
 			memorymatch_winter = true,
-			-- Planters (Nectar Blue)
+			-- Planters (Nectar Blue — strictly avoid Field Degradation)
 			planters_enabled = true,
 			planters_method = "Nectar",
 			planters_nectar_preset = "Blue",
+			planters_nectar_ignore_field_degradation = false,
 			planters_nectar_comforting = true,
 			planters_nectar_motivating = true,
 			planters_nectar_satisfying = true,

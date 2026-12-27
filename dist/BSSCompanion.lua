@@ -1102,48 +1102,33 @@ makeSwitch(directorCard, 4, "Auto-Claim Sticker Inbox (safe)", function() return
 makeSwitch(directorCard, 5, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
 local directorStatusLbl = makeLabel(directorCard, 6, "Director: Active (Mask + Tool + Bloom Focus + Inbox + Quest)", C.GreenHi, 11)
 
--- Live Bloom Tracker via PoppablePlant_Spawn / PoppablePlant_Remove
-local activeBlooms = {}
-pcall(function()
-	local evFolder = ReplicatedStorage:FindFirstChild("Events")
-	local evSpawn = evFolder and evFolder:FindFirstChild("PoppablePlant_Spawn")
-	local evRemove = evFolder and evFolder:FindFirstChild("PoppablePlant_Remove")
-	if evSpawn and evSpawn:IsA("RemoteEvent") then
-		table.insert(connections, evSpawn.OnClientEvent:Connect(function(data)
-			if type(data) == "table" and data.ID and typeof(data.Pos) == "Vector3" then
-				activeBlooms[data.ID] = { pos = data.Pos, petals = data.Petals, t = os.clock() }
-			end
-		end))
-	end
-	if evRemove and evRemove:IsA("RemoteEvent") then
-		table.insert(connections, evRemove.OnClientEvent:Connect(function(id)
-			if id ~= nil then activeBlooms[id] = nil end
-		end))
-	end
-end)
-
+-- Live Bloom Finder directly from workspace.Happenings.PoppablePlants (verified from LocalPoppablePlants!)
 local function findNearestBloomInField(fieldName, playerPos)
 	if not fieldName or fieldName == "At Hive / Moving" or not playerPos then return nil end
+	local hap = workspace:FindFirstChild("Happenings")
+	local plants = hap and hap:FindFirstChild("PoppablePlants")
+	if not plants then return nil end
 	local fz = workspace:FindFirstChild("FlowerZones")
 	local zone = fz and fz:FindFirstChild(fieldName)
 	if not zone or not zone:IsA("BasePart") then return nil end
-	local now = os.clock()
-	local bestPos, bestDist = nil, 1e9
-	for id, b in pairs(activeBlooms) do
-		if (now - b.t) > 180 then
-			activeBlooms[id] = nil
-		else
-			local rel = zone.CFrame:PointToObjectSpace(b.pos)
+	local bestPos, bestDist, bestName = nil, 1e9, nil
+	for _, model in ipairs(plants:GetChildren()) do
+		local core = (model:IsA("BasePart") and model)
+			or (model:IsA("Model") and (model.PrimaryPart or model:FindFirstChild("CorePart") or model:FindFirstChildWhichIsA("BasePart")))
+		if core then
+			local bPos = core.Position
+			local rel = zone.CFrame:PointToObjectSpace(bPos)
 			if math.abs(rel.X) <= zone.Size.X * 0.5 + 4 and math.abs(rel.Z) <= zone.Size.Z * 0.5 + 4 then
-				local d = (b.pos - playerPos).Magnitude
+				local d = (bPos - playerPos).Magnitude
 				if d < bestDist then
 					bestDist = d
-					bestPos = b.pos
+					bestPos = bPos
+					bestName = model.Name
 				end
 			end
 		end
 	end
-	return bestPos, bestDist
+	return bestPos, bestDist, bestName
 end
 
 -- ---------- TAB 4: HUD & PERFORMANCE ----------
@@ -1793,28 +1778,35 @@ table.insert(connections, RunService.RenderStepped:Connect(function()
 	end
 end))
 
--- Fast Bloom Focus loop (0.25s tick: keeps character right next to active Bloom until it pops!)
-table.insert(threads, task.spawn(function()
-	while running do
-		if CFG.BLOOM_FOCUS and not smartCrabActive then
-			pcall(function()
-				local cap = math.max(1, getCoreVal("Capacity"))
-				if (getCoreVal("Pollen") / cap) < 0.94 then
-					local char = LocalPlayer.Character
-					local hrp = char and char:FindFirstChild("HumanoidRootPart")
-					local hum = char and char:FindFirstChildOfClass("Humanoid")
-					if hrp and hum and hum.Health > 0 then
-						local fName = getCurrentField()
-						local bPos, bDist = findNearestBloomInField(fName, hrp.Position)
-						if bPos and bDist and bDist > 4.5 then
-							hum:MoveTo(bPos)
-							directorStatusLbl.Text = string.format("Bloom Focus: Popping Bloom (%d studs)", math.floor(bDist + 0.5))
-						end
-					end
-				end
-			end)
+-- Heartbeat Bloom Focus (runs at 60Hz so Atlas MoveTo never overwrites it; stands right on Bloom until popped!)
+local bloomLastScan = 0
+local cachedBloomPos = nil
+table.insert(connections, RunService.Heartbeat:Connect(function()
+	if not running or not CFG.BLOOM_FOCUS or smartCrabActive then return end
+	local now = os.clock()
+	local char = LocalPlayer.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hrp or not hum or hum.Health <= 0 then return end
+	if (now - bloomLastScan) >= 0.2 then
+		bloomLastScan = now
+		local cap = math.max(1, getCoreVal("Capacity"))
+		if (getCoreVal("Pollen") / cap) < 0.94 then
+			local fName = getCurrentField()
+			local bPos, bDist = findNearestBloomInField(fName, hrp.Position)
+			cachedBloomPos = bPos
+			if bPos and bDist then
+				directorStatusLbl.Text = string.format("Bloom Focus: On Bloom (%d studs)", math.floor(bDist + 0.5))
+			end
+		else
+			cachedBloomPos = nil
 		end
-		task.wait(0.25)
+	end
+	if cachedBloomPos then
+		local d = (cachedBloomPos - hrp.Position).Magnitude
+		if d > 3.5 then
+			hum:MoveTo(cachedBloomPos)
+		end
 	end
 end))
 
@@ -1878,6 +1870,14 @@ local function refreshUI()
 				if bestP then
 					liveQuestBanner = "Event: Chasing Puffshroom (" .. bestP .. ")\nField: " .. fieldName
 				end
+			end
+		end
+
+		-- 2b) Active Bloom in current field
+		if not liveQuestBanner and pos and fieldName ~= "At Hive / Moving" then
+			local bPos, _, bName = findNearestBloomInField(fieldName, pos)
+			if bPos then
+				liveQuestBanner = "Event: Popping Bloom (" .. tostring(bName or "Bloom") .. ")\nField: " .. fieldName
 			end
 		end
 

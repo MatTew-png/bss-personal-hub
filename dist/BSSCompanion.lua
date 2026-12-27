@@ -954,6 +954,7 @@ local nextStepLbl = makeLabel(nextStepCard, 1, "Analyzing profile...", C.GreenHi
 
 local gearMatCard = makeCard(roadL, 2, "Gear & Materials")
 local gearMatLbl = makeLabel(gearMatCard, 1, "Loading...", C.Dim, 12)
+local dumpReportBtn = makeActionBtn(gearMatCard, 2, "Dump Profile & Quests (Save + Copy)", C.Blue, function() end)
 
 local goalDefs = {
 	{
@@ -1866,10 +1867,124 @@ local function refreshUI()
 	ssaMissingLbl.Text = (#missLines > 0) and table.concat(missLines, "\n") or "All Gifted Bee types discovered!"
 end
 
+-- Live Snapshot Dumper (auto-saves bss_live_snapshot_<UserId>.json every 20s + 1-click Copy)
+local lastDumpAt = 0
+local function dumpLiveSnapshot(copyToClip)
+	local ok, err = pcall(function()
+		local stats = getStats()
+		if not stats then return end
+		local HttpService = game:GetService("HttpService")
+		local eqAcc = type(stats.EquippedAccessories) == "table" and stats.EquippedAccessories or {}
+		local cells = getHiveCells(stats)
+		local ssaCount = getGiftedSSAInfo(stats)
+
+		local matKeys = {
+			"Ticket", "Diamond", "StarJelly", "Treat", "BlueExtract", "RedExtract",
+			"Oil", "Enzymes", "Glue", "Glitter", "TropicalDrink", "Coconut",
+			"Stinger", "Gumdrops", "GingerbreadBear", "AgedGingerbreadBear",
+			"Snowflake", "RoyalJelly", "Basic", "Mythic", "StarTreat",
+			"PhotonBeeJelly", "CrimsonBeeJelly",
+		}
+		local mats = {}
+		for _, k in ipairs(matKeys) do
+			mats[k] = getEggCount(stats, k)
+		end
+
+		local questsOut = {}
+		local active = type(stats.Quests) == "table" and stats.Quests.Active
+		if type(active) == "table" then
+			for _, q in ipairs(active) do
+				local qName = type(q) == "table" and q.Name or tostring(q)
+				local qEntry = { name = qName, npc = "", theme = "", tasks = {} }
+				pcall(function()
+					if QuestsMod then
+						local qDef = (type(QuestsMod.Get) == "function") and QuestsMod:Get(qName) or nil
+						if type(qDef) == "table" then
+							qEntry.npc = tostring(qDef.NPC or "")
+							qEntry.theme = tostring(qDef.Theme or "")
+							local rawTasks = qDef.Tasks
+							if type(rawTasks) == "function" then
+								local okT, resT = pcall(rawTasks, stats)
+								if okT and type(resT) == "table" then rawTasks = resT end
+							end
+							local prog = (type(QuestsMod.Progress) == "function") and QuestsMod:Progress(qName, stats) or nil
+							if type(rawTasks) == "table" then
+								for idx, tInfo in ipairs(rawTasks) do
+									local p = (type(prog) == "table" and type(prog[idx]) == "table") and (tonumber(prog[idx][1]) or 0) or 0
+									local desc = ""
+									if type(tInfo) == "table" then
+										if type(tInfo.Description) == "string" then
+											desc = tInfo.Description
+										else
+											desc = tostring(tInfo.Type or "") .. " " .. tostring(tInfo.Zone or tInfo.MonsterType or tInfo.Tag or tInfo.Item or "")
+										end
+									end
+									table.insert(qEntry.tasks, {
+										desc = desc,
+										pct = math.floor(math.clamp(p, 0, 1) * 100 + 0.5),
+									})
+								end
+							end
+						end
+					end
+				end)
+				table.insert(questsOut, qEntry)
+			end
+		end
+
+		local snap = {
+			ts = os.time(),
+			user = LocalPlayer.Name,
+			userId = LocalPlayer.UserId,
+			field = getCurrentField(),
+			atlasStatus = hudAtlasStatusVal and hudAtlasStatusVal.Text or "",
+			honey = getCoreVal("Honey"),
+			pollen = getCoreVal("Pollen"),
+			capacity = getCoreVal("Capacity"),
+			ssaCount = ssaCount,
+			gear = {
+				collector = tostring(stats.EquippedCollector or ""),
+				hat = tostring(eqAcc.Hat or ""),
+				container = tostring(eqAcc.Container or ""),
+				belt = tostring(eqAcc.Belt or ""),
+				boots = tostring(eqAcc.Boots or ""),
+			},
+			materials = mats,
+			bees = cells,
+			activeQuests = questsOut,
+		}
+
+		local encoded = HttpService:JSONEncode(snap)
+		if type(writefile) == "function" then
+			writefile("bss_live_snapshot_" .. tostring(LocalPlayer.UserId) .. ".json", encoded)
+		end
+
+		if copyToClip then
+			if type(setclipboard) == "function" then
+				setclipboard(encoded)
+				notify("Profile Dumped!", "Saved JSON & copied to clipboard (" .. #questsOut .. " quests, " .. #cells .. " bees)")
+			else
+				notify("Profile Saved!", "Saved bss_live_snapshot_" .. tostring(LocalPlayer.UserId) .. ".json")
+			end
+		end
+	end)
+	if not ok and copyToClip then
+		notify("Dump Error", tostring(err))
+	end
+end
+
+table.insert(connections, dumpReportBtn.Activated:Connect(function()
+	task.spawn(function() dumpLiveSnapshot(true) end)
+end))
+
 -- Background automation thread (Auto-Blender, Auto-Badges, Auto-Buy, Hide Other Bees)
 table.insert(threads, task.spawn(function()
 	while running do
 		pcall(refreshUI)
+		if (os.clock() - lastDumpAt) >= 20 then
+			lastDumpAt = os.clock()
+			task.spawn(function() dumpLiveSnapshot(false) end)
+		end
 
 		if CFG.HIDE_OTHER_BEES then
 			pcall(function()

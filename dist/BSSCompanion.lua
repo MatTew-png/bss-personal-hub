@@ -160,6 +160,7 @@ local CFG = {
 	FPS_CAP = 60,
 	HIDE_OTHER_BEES = false,
 	ANTI_AFK = true,
+	ANTI_STUCK = true,
 	-- Hive
 	FEED_FOOD = "Treat",
 	FEED_TARGET_LV = 10,
@@ -1146,7 +1147,20 @@ end)
 
 local srvCard = makeCard(moveR, 2, "Server & Safety")
 makeSwitch(srvCard, 1, "Anti-AFK (20m idle guard)", function() return CFG.ANTI_AFK end, function(v) CFG.ANTI_AFK = v end)
-makeActionBtn(srvCard, 2, "Rejoin Current Server", C.CardAlt, function()
+makeSwitch(srvCard, 2, "Anti-Stuck (Hop over Gift Boxes/Walls)", function() return CFG.ANTI_STUCK end, function(v) CFG.ANTI_STUCK = v end)
+makeActionBtn(srvCard, 3, "Hot-Reload Latest Companion", C.AmberDim, function()
+	notify("BSS Companion", "Fetching latest version from GitHub...")
+	task.spawn(function()
+		local ok, src = pcall(function()
+			return game:HttpGet("https://raw.githubusercontent.com/MatTew-png/bss-personal-hub/main/dist/companion.lua?t=" .. tostring(os.time()))
+		end)
+		if ok and type(src) == "string" and #src > 50 then
+			local fn = loadstring(src)
+			if type(fn) == "function" then fn() end
+		end
+	end)
+end)
+makeActionBtn(srvCard, 4, "Rejoin Current Server", C.CardAlt, function()
 	pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer) end)
 end)
 
@@ -2005,10 +2019,41 @@ table.insert(connections, dumpReportBtn.Activated:Connect(function()
 	task.spawn(function() dumpLiveSnapshot(true) end)
 end))
 
--- Background automation thread (Auto-Blender, Auto-Badges, Auto-Buy, Hide Other Bees)
+-- Background automation thread (Auto-Blender, Auto-Badges, Auto-Buy, Hide Other Bees, Anti-Stuck)
+local stuckLastPos = nil
+local stuckTimer = 0
 table.insert(threads, task.spawn(function()
 	while running do
 		pcall(refreshUI)
+		if CFG.ANTI_STUCK and not smartCrabActive then
+			pcall(function()
+				local char = LocalPlayer.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if hrp and hum and hum.Health > 0 and hum.MoveDirection.Magnitude > 0.25 then
+					local pos = hrp.Position
+					if stuckLastPos and (pos - stuckLastPos).Magnitude < 1.3 then
+						stuckTimer += 1.8
+						if stuckTimer >= 3.6 then
+							hum.Jump = true
+							local dir = Vector3.new(hum.MoveDirection.X, 0, hum.MoveDirection.Z)
+							if dir.Magnitude > 0.1 then
+								hrp.CFrame = hrp.CFrame + Vector3.new(0, 5.2, 0) + dir.Unit * 3.8
+							else
+								hrp.CFrame = hrp.CFrame + Vector3.new(0, 5.2, 0)
+							end
+							stuckTimer = 0
+						end
+					else
+						stuckLastPos = pos
+						stuckTimer = 0
+					end
+				else
+					stuckLastPos = nil
+					stuckTimer = 0
+				end
+			end)
+		end
 		if (os.clock() - lastDumpAt) >= 20 then
 			lastDumpAt = os.clock()
 			task.spawn(function() dumpLiveSnapshot(false) end)

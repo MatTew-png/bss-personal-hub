@@ -1761,10 +1761,86 @@ local function refreshUI()
 	local rateHr = (earned / elapsed) * 3600
 	local fieldName = getCurrentField()
 
-	-- Detect live active quest matching current field or equipped quest tool!
+	-- Comprehensive Live Activity Detector (Boss/Combat -> Puffshroom -> Toy/Event -> Hive Convert -> Field Quest -> General Farm)
 	local liveQuestBanner = nil
 	pcall(function()
-		if stats and QuestsMod and type(stats.Quests) == "table" and type(stats.Quests.Active) == "table" then
+		local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local pos = hrp and hrp.Position or nil
+
+		-- 1) Nearby Boss / Monster Combat (within 45 studs)
+		if pos then
+			local monsters = workspace:FindFirstChild("Monsters")
+			if monsters then
+				local bestM, bestDist = nil, 45
+				for _, m in ipairs(monsters:GetChildren()) do
+					local mp = m.PrimaryPart or m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart")
+					if mp then
+						local d = (mp.Position - pos).Magnitude
+						if d < bestDist then
+							bestDist = d
+							bestM = m.Name
+						end
+					end
+				end
+				if bestM then
+					liveQuestBanner = "Combat: Fighting " .. bestM .. "\nField: " .. fieldName
+				end
+			end
+		end
+
+		-- 2) Active Puffshroom nearby (within 65 studs)
+		if not liveQuestBanner and pos then
+			local hap = workspace:FindFirstChild("Happenings")
+			local puffs = hap and hap:FindFirstChild("Puffshrooms")
+			if puffs then
+				local bestP, bestDist = nil, 65
+				for _, pf in ipairs(puffs:GetChildren()) do
+					local pp = (pf:IsA("BasePart") and pf) or (pf:IsA("Model") and (pf.PrimaryPart or pf:FindFirstChildWhichIsA("BasePart")))
+					if pp then
+						local d = (pp.Position - pos).Magnitude
+						if d < bestDist then
+							bestDist = d
+							bestP = pf.Name
+						end
+					end
+				end
+				if bestP then
+					liveQuestBanner = "Event: Chasing Puffshroom (" .. bestP .. ")\nField: " .. fieldName
+				end
+			end
+		end
+
+		-- 3) Near a Toy / Dispenser / Beesmas Event (within 18 studs when not in a field)
+		if not liveQuestBanner and pos and fieldName == "At Hive / Moving" then
+			local toys = workspace:FindFirstChild("Toys")
+			if toys then
+				local bestT, bestDist = nil, 18
+				for _, t in ipairs(toys:GetChildren()) do
+					local tp = (t:IsA("BasePart") and t) or (t:IsA("Model") and (t.PrimaryPart or t:FindFirstChildWhichIsA("BasePart")))
+					if tp then
+						local d = (tp.Position - pos).Magnitude
+						if d < bestDist then
+							bestDist = d
+							bestT = t.Name
+						end
+					end
+				end
+				if bestT then
+					liveQuestBanner = "Toy / Event: " .. bestT .. "\nCollecting reward / buff"
+				end
+			end
+		end
+
+		-- 4) Converting Honey at Hive
+		if not liveQuestBanner and pos and fieldName == "At Hive / Moving" then
+			local hivePlat = getMyHivePlatform()
+			if hivePlat and (hivePlat.Position - pos).Magnitude < 16 then
+				liveQuestBanner = string.format("At Hive: Converting Honey\nBag: %s / %s (%d%%)", fmtNum(pollen), fmtNum(cap), pct)
+			end
+		end
+
+		-- 5) Matching Active Field / Tool Quest
+		if not liveQuestBanner and stats and QuestsMod and type(stats.Quests) == "table" and type(stats.Quests.Active) == "table" then
 			local eqTool = tostring(stats.EquippedCollector or "")
 			local bestScore = 0
 			local bestText = nil
@@ -1806,7 +1882,7 @@ local function refreshUI()
 			liveQuestBanner = bestText
 		end
 	end)
-	hudAtlasStatusVal.Text = liveQuestBanner or ("Farming: " .. fieldName .. "\n(General farm / Toys / Planters)")
+	hudAtlasStatusVal.Text = liveQuestBanner or ("Moving / Farming: " .. fieldName .. "\n(Planters / Travel / General)")
 
 	local pingMs = 0
 	pcall(function() pingMs = math.floor(StatsService.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5) end)

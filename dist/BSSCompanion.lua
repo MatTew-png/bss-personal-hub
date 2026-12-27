@@ -369,8 +369,8 @@ local gui = make("ScreenGui", {
 -- 1) Floating Stats HUD (Left-side monitor card)
 local statsHud = make("Frame", {
 	Name = "StatsHudCard",
-	Position = UDim2.new(0, 14, 0.5, -175),
-	Size = UDim2.fromOffset(252, 360),
+	Position = UDim2.new(0, 14, 0.5, -185),
+	Size = UDim2.fromOffset(260, 382),
 	BackgroundColor3 = C.Bg,
 	BackgroundTransparency = 0.05,
 	BorderSizePixel = 0,
@@ -443,19 +443,21 @@ end
 
 local hudAtlasStatusVal = make("TextLabel", {
 	LayoutOrder = 0,
-	Size = UDim2.new(1, 0, 0, 28),
+	Size = UDim2.new(1, 0, 0, 44),
 	BackgroundColor3 = C.CardAlt,
 	BorderSizePixel = 0,
 	TextWrapped = true,
 	Font = F.Bold,
-	Text = "Task: Scanning Atlas...",
+	Text = "Quest: Scanning...",
 	TextSize = 11,
+	LineHeight = 1.18,
 	TextColor3 = C.Amber,
 	TextXAlignment = Enum.TextXAlignment.Left,
+	TextYAlignment = Enum.TextYAlignment.Center,
 	ZIndex = 17,
 }, hudBody)
 make("UICorner", { CornerRadius = UDim.new(0, 6) }, hudAtlasStatusVal)
-make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, hudAtlasStatusVal)
+make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4) }, hudAtlasStatusVal)
 
 local hudStateVal = makeHudRow(1, "Field")
 local hudHoneyVal = makeHudRow(2, "Honey")
@@ -1734,28 +1736,52 @@ local function refreshUI()
 	local rateHr = (earned / elapsed) * 3600
 	local fieldName = getCurrentField()
 
-	-- Read live Atlas Status label from Atlas GUI (cached reference)
-	local atlasStatusTxt = nil
+	-- Detect live active quest matching current field or equipped quest tool!
+	local liveQuestBanner = nil
 	pcall(function()
-		local roots = {}
-		if _G.atlas and typeof(_G.atlas) == "Instance" then table.insert(roots, _G.atlas) end
-		pcall(function()
-			local cg = game:GetService("CoreGui")
-			for _, g in ipairs(cg:GetChildren()) do
-				if g:IsA("ScreenGui") then table.insert(roots, g) end
-			end
-		end)
-		for _, r in ipairs(roots) do
-			for _, d in ipairs(r:GetDescendants()) do
-				if d:IsA("TextLabel") and type(d.Text) == "string" and string.sub(d.Text, 1, 7) == "Status:" then
-					atlasStatusTxt = d.Text
-					break
+		if stats and QuestsMod and type(stats.Quests) == "table" and type(stats.Quests.Active) == "table" then
+			local eqTool = tostring(stats.EquippedCollector or "")
+			local bestScore = 0
+			local bestText = nil
+			for _, q in ipairs(stats.Quests.Active) do
+				local qName = type(q) == "table" and q.Name or tostring(q)
+				local qDef = (type(QuestsMod.Get) == "function") and QuestsMod:Get(qName) or nil
+				if type(qDef) == "table" then
+					local npc = tostring(qDef.NPC or qName)
+					local title = (type(qDef.DisplayName) == "string" and qDef.DisplayName) or qName
+					local rawTasks = qDef.Tasks
+					if type(rawTasks) == "function" then
+						local okT, resT = pcall(rawTasks, stats)
+						if okT and type(resT) == "table" then rawTasks = resT end
+					end
+					local prog = (type(QuestsMod.Progress) == "function") and QuestsMod:Progress(qName, stats) or nil
+					if type(rawTasks) == "table" then
+						for idx, tInfo in ipairs(rawTasks) do
+							local p = (type(prog) == "table" and type(prog[idx]) == "table") and (tonumber(prog[idx][1]) or 0) or 0
+							if p < 1 and type(tInfo) == "table" then
+								local desc = (type(tInfo.Description) == "string" and tInfo.Description)
+									or (tostring(tInfo.Type or "") .. " " .. tostring(tInfo.Zone or tInfo.MonsterType or tInfo.Tag or ""))
+								local score = 0
+								if tInfo.Zone == fieldName or (fieldName ~= "At Hive / Moving" and string.find(desc, fieldName, 1, true)) then
+									score = (qDef.Theme == "Xmas") and 30 or 20
+								elseif eqTool ~= "" and eqTool ~= "Porcelain Dipper" and eqTool ~= "Petal Wand" and string.find(desc, eqTool, 1, true) then
+									score = 40
+								end
+								if score > bestScore then
+									bestScore = score
+									local pctNum = math.floor(math.clamp(p, 0, 1) * 100 + 0.5)
+									if #desc > 42 then desc = string.sub(desc, 1, 39) .. "..." end
+									bestText = string.format("%s: %s\n%s (%d%%)", npc, title, desc, pctNum)
+								end
+							end
+						end
+					end
 				end
 			end
-			if atlasStatusTxt then break end
+			liveQuestBanner = bestText
 		end
 	end)
-	hudAtlasStatusVal.Text = atlasStatusTxt or ("Task: " .. fieldName)
+	hudAtlasStatusVal.Text = liveQuestBanner or ("Farming: " .. fieldName .. "\n(General farm / Toys / Planters)")
 
 	local pingMs = 0
 	pcall(function() pingMs = math.floor(StatsService.Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5) end)

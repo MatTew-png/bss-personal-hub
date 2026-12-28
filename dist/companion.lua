@@ -2,10 +2,13 @@
 -- Usage:
 --   loadstring(game:HttpGet("https://raw.githubusercontent.com/MatTew-png/bss-personal-hub/main/dist/companion.lua"))()
 
--- Guard: only run in Bee Swarm Simulator
+-- Strict Game Guard: ONLY run in Bee Swarm Simulator (1537690962 / Hive Hub 4079902982) — never in Suwana!
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
 local BSS_PLACES = { [1537690962] = true, [4079902982] = true }
-if not BSS_PLACES[game.PlaceId] and not game:GetService("ReplicatedStorage"):FindFirstChild("ClientStatCache") then
-	print("[BSS Companion] Skipped (not Bee Swarm Simulator, PlaceId=" .. tostring(game.PlaceId) .. ")")
+if not BSS_PLACES[game.PlaceId] then
+	print("[BSS Companion] Blocked: not Bee Swarm Simulator (PlaceId=" .. tostring(game.PlaceId) .. ")")
 	return
 end
 

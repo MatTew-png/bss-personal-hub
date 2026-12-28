@@ -13,6 +13,16 @@
 		* Movement & Server: WalkSpeed, JumpPower, Infinite Jump, Field Teleport, Anti-AFK, Rejoin
 ]]
 
+-- Strict Game Guard: ONLY run in Bee Swarm Simulator (1537690962 / Hive Hub 4079902982)
+if not game:IsLoaded() then
+	game.Loaded:Wait()
+end
+local BSS_PLACES = { [1537690962] = true, [4079902982] = true }
+if not BSS_PLACES[game.PlaceId] then
+	print("[BSS Companion] Blocked: not Bee Swarm Simulator (PlaceId=" .. tostring(game.PlaceId) .. ")")
+	return
+end
+
 local CLEANUP_KEY = "__BSS_COMPANION_V2_STOP__"
 local function killPrev()
 	pcall(function()

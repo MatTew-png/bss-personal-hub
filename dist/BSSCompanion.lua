@@ -1263,22 +1263,28 @@ local function classifyWarningDisk(obj)
 	return "other"
 end
 
--- Beesmas 2026 Play Anomalies Pro (Verified against SunflowerBeamsAnomalyListener, BambooMinigameListener, BrambleAnomalyListener)
--- Returns: targetPos, label, mode ("dodge" | "stand")
+-- Beesmas 2026 Play Anomalies Pro (100% Verified against BambooMinigameListener, BrambleAnomalyListener, SunflowerBeamsAnomalyListener)
+-- Returns: targetPos, label, mode ("dodge" | "claim3d" | "orbit"), orbitRadius
 local function findActiveAnomalyAction()
 	local hap = workspace:FindFirstChild("Happenings")
 	if not hap then return nil end
 	local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
 	local myPos = hrp and hrp.Position or Vector3.zero
+	local fz = workspace:FindFirstChild("FlowerZones")
+
+	local function fieldGroundY(zoneName, fallbackY)
+		local z = fz and fz:FindFirstChild(zoneName)
+		if z and z:IsA("BasePart") then return z.Position.Y + z.Size.Y * 0.5 end
+		return fallbackY
+	end
 
 	-- 1) SunflowerBeamsAnomaly (Server-replicated Good index + Beam1..N with On/Pos/Radius attributes!)
 	local sfAnom = hap:FindFirstChild("SunflowerBeamsAnomaly")
 	if sfAnom then
 		local goodIdx = sfAnom:GetAttribute("Good")
-		local goodPos = nil
-		local fz = workspace:FindFirstChild("FlowerZones")
+		local goodPos, goodRad = nil, 6
 		local sfZone = fz and fz:FindFirstChild("Sunflower Field")
-		local groundY = sfZone and (sfZone.Position.Y + sfZone.Size.Y * 0.5) or myPos.Y
+		local groundY = fieldGroundY("Sunflower Field", myPos.Y)
 		for _, node in ipairs(sfAnom:GetChildren()) do
 			local idxStr = string.match(node.Name, "^Beam(%d+)$")
 			if idxStr and node:GetAttribute("On") == true then
@@ -1288,6 +1294,7 @@ local function findActiveAnomalyAction()
 				if typeof(bPos) == "Vector3" then
 					if goodIdx ~= nil and idx == tonumber(goodIdx) then
 						goodPos = Vector3.new(bPos.X, groundY + 3, bPos.Z)
+						goodRad = math.clamp(bRad * 0.55, 2.5, 6)
 					else
 						-- Active BAD red laser beam: dodge immediately if inside its radius!
 						local diff = Vector3.new(myPos.X - bPos.X, 0, myPos.Z - bPos.Z)
@@ -1301,53 +1308,79 @@ local function findActiveAnomalyAction()
 									math.clamp(escape.Z, sfZone.Position.Z - sfZone.Size.Z * 0.45, sfZone.Position.Z + sfZone.Size.Z * 0.45)
 								)
 							end
-							return escape, "Sunflower Bad Laser", "dodge"
+							return escape, "Sunflower Bad Laser", "dodge", 0
 						end
 					end
 				end
 			end
 		end
 		if goodPos then
-			return goodPos, "Sunflower Good Beam", "stand"
+			return goodPos, "Sunflower Good Beam", "orbit", goodRad
 		end
 	end
 
-	-- 2) BambooMinigame (Verified: children have Platform & Top)
-	local bambooFolder = hap:FindFirstChild("BambooMinigame")
-	if bambooFolder then
-		local bestPos, bestName, bestDist = nil, nil, 1e9
-		for _, obj in ipairs(bambooFolder:GetChildren()) do
-			local plat = obj:FindFirstChild("Platform") or obj:FindFirstChild("Top")
-			if plat and plat:IsA("BasePart") and plat.Transparency < 0.95 then
-				local d = (plat.Position - myPos).Magnitude
-				if d < bestDist then
-					bestDist = d
-					bestPos = plat.Position
-					bestName = "Bamboo Shoot (" .. obj.Name .. ")"
-				end
+	-- 2) BambooMinigame (Verified from BambooMinigameListener L44552-44820):
+	--    A) First claim UNLOCKED reward token in mid-air (Transparency < 0.15; locked tokens have Transparency ~0.6!)
+	local particles = workspace:FindFirstChild("Particles")
+	if particles then
+		for _, obj in ipairs(particles:GetChildren()) do
+			if obj:IsA("BasePart") and obj.Name == "BambooMinigameToken" and obj.Transparency < 0.15 and obj.Size.X > 0.5 then
+				return obj.Position, "Bamboo Reward Token (3D Claim!)", "claim3d", 0
 			end
 		end
-		if bestPos then return bestPos, bestName, "stand" end
 	end
-
-	-- 3) BrambleAnomaly (Verified: live Brambles are Models containing Top, ignoring RoseFX)
-	local brambleFolder = hap:FindFirstChild("BrambleAnomaly")
-	if brambleFolder then
-		local bestPos, bestName, bestDist = nil, nil, 1e9
-		for _, obj in ipairs(brambleFolder:GetChildren()) do
-			if obj:IsA("Model") then
-				local top = obj:FindFirstChild("Top")
-				if top and top:IsA("BasePart") then
-					local d = (top.Position - myPos).Magnitude
-					if d < bestDist then
-						bestDist = d
-						bestPos = top.Position
-						bestName = "Bramble (" .. obj.Name .. ")"
+	--    B) Find UNFINISHED shoots ONLY: Locked ~= true AND Need > 0 AND Meter < Need!
+	local bambooFolder = hap:FindFirstChild("BambooMinigame")
+	if bambooFolder then
+		local groundY = fieldGroundY("Bamboo Field", myPos.Y)
+		local bestPos, bestName, bestScore = nil, nil, -1e9
+		for _, obj in ipairs(bambooFolder:GetChildren()) do
+			local locked = obj:GetAttribute("Locked") == true
+			local need = tonumber(obj:GetAttribute("Need")) or 0
+			local meter = tonumber(obj:GetAttribute("Meter")) or 0
+			if (not locked) and need > 0 and meter < need then
+				local refPart = obj:FindFirstChild("Platform") or obj:FindFirstChild("Top")
+				if refPart and refPart:IsA("BasePart") then
+					local p = Vector3.new(refPart.Position.X, groundY + 3, refPart.Position.Z)
+					local d = (p - myPos).Magnitude
+					-- Prefer nearly-finished or closer active shoots
+					local score = (meter / need) * 30 - d * 0.25
+					if score > bestScore then
+						bestScore = score
+						bestPos = p
+						bestName = string.format("Bamboo Shoot (%d%%)", math.floor((meter / need) * 100))
 					end
 				end
 			end
 		end
-		if bestPos then return bestPos, bestName, "stand" end
+		if bestPos then return bestPos, bestName, "orbit", 6.5 end
+	end
+
+	-- 3) BrambleAnomaly (Verified from BrambleAnomalyListener L142399-142432):
+	--    ONLY target Models where State == "Up" AND Need > 0 AND Meter < Need!
+	local brambleFolder = hap:FindFirstChild("BrambleAnomaly")
+	if brambleFolder then
+		local groundY = fieldGroundY("Rose Field", myPos.Y)
+		local bestPos, bestName, bestDist = nil, nil, 1e9
+		for _, obj in ipairs(brambleFolder:GetChildren()) do
+			if obj:IsA("Model") and obj:GetAttribute("State") == "Up" then
+				local need = tonumber(obj:GetAttribute("Need")) or 0
+				local meter = tonumber(obj:GetAttribute("Meter")) or 0
+				if need > 0 and meter < need then
+					local top = obj:FindFirstChild("Top")
+					if top and top:IsA("BasePart") then
+						local p = Vector3.new(top.Position.X, groundY + 3, top.Position.Z)
+						local d = (p - myPos).Magnitude
+						if d < bestDist then
+							bestDist = d
+							bestPos = p
+							bestName = string.format("Bramble (%d%%)", math.floor((meter / need) * 100))
+						end
+					end
+				end
+			end
+		end
+		if bestPos then return bestPos, bestName, "orbit", 6.5 end
 	end
 
 	-- 4) PoppablePlants (Natural Bamboo Shoot / Rosebud)
@@ -1359,7 +1392,7 @@ local function findActiveAnomalyAction()
 				local core = (model:IsA("BasePart") and model)
 					or (model:IsA("Model") and (model.PrimaryPart or model:FindFirstChild("CorePart") or model:FindFirstChildWhichIsA("BasePart")))
 				if core then
-					return core.Position, model.Name, "stand"
+					return core.Position, model.Name, "orbit", 6.5
 				end
 			end
 		end
@@ -1391,7 +1424,6 @@ local function findPriorityCatchTarget(fieldName)
 
 	local bestCross, bestCrossDist = nil, 1e9
 	local bestCombo, bestComboDist = nil, 1e9
-	local bestBamTok, bestBamTokDist = nil, 1e9
 	local bestLob, bestLobY = nil, 1e9
 	local bestDisk, bestDiskDist, bestDiskLabel = nil, 1e9, "Star/Coconut"
 
@@ -1422,11 +1454,6 @@ local function findPriorityCatchTarget(fieldName)
 					local d = (obj.Position - myPos).Magnitude
 					if d < bestCrossDist then bestCrossDist = d; bestCross = obj end
 				end
-			elseif n == "BambooMinigameToken" and obj.Transparency < 0.9 then
-				if inField(obj.Position) then
-					local d = (obj.Position - myPos).Magnitude
-					if d < bestBamTokDist then bestBamTokDist = d; bestBamTok = obj end
-				end
 			elseif n == "Ball" and obj.Transparency < 0.85 and obj:FindFirstChild("FrontDecal") then
 				local p = obj.Position
 				if inField(p) and p.Y >= fieldTopY - 2 and p.Y <= fieldTopY + 22 and hasActiveLobShadow(p) then
@@ -1451,7 +1478,6 @@ local function findPriorityCatchTarget(fieldName)
 
 	if bestCross then return bestCross.Position, "Precise Target", fieldTopY, true end
 	if bestCombo then return bestCombo.Position, "Coconut Combo", fieldTopY, true end
-	if bestBamTok then return bestBamTok.Position, "Bamboo Token", fieldTopY, true end
 	if bestLob then return bestLob.Position, "Lob", fieldTopY, (bestLob.Position.Y <= fieldTopY + 12) end
 	if bestDisk then return bestDisk.Position, bestDiskLabel, fieldTopY, true end
 	return nil
@@ -2306,26 +2332,35 @@ table.insert(threads, task.spawn(function()
 				local bagPct = getCoreVal("Pollen") / cap
 				if bagPct >= 0.94 then return end
 
-				-- 1) Play Anomalies Pro: Sunflower Beams (Good stand + Bad laser dodge) / Bamboo Minigame / Brambles / Rosebud
+				-- 1) Play Anomalies Pro: Sunflower Beams / Bamboo Minigame (Unfinished only + 3D Token Claim) / Brambles (State=Up only)
 				if CFG.CHASE_BEESMAS_PLANTS then
-					local spPos, spName, spMode = findActiveAnomalyAction()
+					local spPos, spName, spMode, orbitRad = findActiveAnomalyAction()
 					if spPos then
 						if spMode == "dodge" then
 							hrp.AssemblyLinearVelocity = Vector3.zero
 							hrp.CFrame = CFrame.new(spPos.X, spPos.Y, spPos.Z)
 							directorStatusLbl.Text = "Anomaly Dodge: " .. tostring(spName)
 							return
+						elseif spMode == "claim3d" then
+							-- Snap directly to exact 3D height of unlocked BambooMinigameToken to grab reward!
+							hrp.AssemblyLinearVelocity = Vector3.zero
+							hrp.CFrame = CFrame.new(spPos.X, spPos.Y, spPos.Z)
+							directorStatusLbl.Text = "Anomaly Claim: " .. tostring(spName)
+							return
 						end
 						if spName ~= lastBeesmasPlantName then
 							lastBeesmasPlantName = spName
-							notify("Anomaly Active!", "Playing " .. tostring(spName) .. "!")
 						end
-						local dist = (spPos - hrp.Position).Magnitude
-						if dist > 45 then
+						local distXZ = math.sqrt((spPos.X - hrp.Position.X) ^ 2 + (spPos.Z - hrp.Position.Z) ^ 2)
+						if distXZ > 55 then
 							hrp.AssemblyLinearVelocity = Vector3.zero
-							hrp.CFrame = CFrame.new(spPos.X, spPos.Y + 4, spPos.Z)
-						elseif dist > 4.5 then
-							hum:MoveTo(spPos)
+							hrp.CFrame = CFrame.new(spPos.X, spPos.Y + 2, spPos.Z)
+						else
+							-- Actively orbit in a tight circle around the shoot/bramble/beam so bees collect pollen & fill the Meter bar!
+							local r = orbitRad or 6.5
+							local ang = os.clock() * 2.4
+							local goal = Vector3.new(spPos.X + math.cos(ang) * r, spPos.Y, spPos.Z + math.sin(ang) * r)
+							hum:MoveTo(goal)
 						end
 						directorStatusLbl.Text = "Anomaly: " .. tostring(spName)
 						return
@@ -3068,4 +3103,4 @@ end
 
 selectTab("roadmap")
 pcall(refreshUI)
-notify("BSS Companion v2.2 Pro", "Audited & Loaded (F8 UI · F7 3D · F6 Independent FreeCam)")
+notify("BSS Companion v2.3 Pro", "Fixed Anomalies (Active Shoots + 3D Token + Active Brambles + Sunflower Beams)")

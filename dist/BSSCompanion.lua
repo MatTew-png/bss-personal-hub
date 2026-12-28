@@ -1544,6 +1544,7 @@ makeSwitch(moveCard, 5, "Infinite Jump", function() return CFG.INF_JUMP end, fun
 local freeCamPos = Vector3.zero
 local freeCamYaw, freeCamPitch = 0, 0
 local freeCamKeys = {}
+local freeCamLastMouse = nil
 local FREECAM_ACTION = "BSSCompanionFreeCamSink"
 local paintFreeCamSwitch = nil
 local function freeCamSink(_, inputState, inputObj)
@@ -1560,7 +1561,9 @@ end
 local function setFreeCam(on)
 	CFG.FREE_CAM = on
 	table.clear(freeCamKeys)
+	freeCamLastMouse = nil
 	pcall(function() ContextActionService:UnbindAction(FREECAM_ACTION) end)
+	pcall(function() UserInputService.MouseBehavior = Enum.MouseBehavior.Default end)
 	local cam = workspace.CurrentCamera
 	if on then
 		if cam then
@@ -2224,9 +2227,20 @@ table.insert(connections, RunService.RenderStepped:Connect(function(dt)
 		if cam then
 			cam.CameraType = Enum.CameraType.Scriptable
 			if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+				UserInputService.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
 				local delta = UserInputService:GetMouseDelta()
+				local curLoc = UserInputService:GetMouseLocation()
+				if delta.Magnitude < 0.001 and freeCamLastMouse then
+					delta = curLoc - freeCamLastMouse
+				end
+				freeCamLastMouse = curLoc
 				freeCamYaw -= delta.X * 0.0045
 				freeCamPitch = math.clamp(freeCamPitch - delta.Y * 0.0045, -1.48, 1.48)
+			else
+				if freeCamLastMouse ~= nil or UserInputService.MouseBehavior == Enum.MouseBehavior.LockCurrentPosition then
+					UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+					freeCamLastMouse = nil
+				end
 			end
 			if not UserInputService:GetFocusedTextBox() then
 				local rot = CFrame.fromEulerAnglesYXZ(freeCamPitch, freeCamYaw, 0)
@@ -2246,6 +2260,14 @@ table.insert(connections, RunService.RenderStepped:Connect(function(dt)
 				cam.CFrame = CFrame.new(freeCamPos) * CFrame.fromEulerAnglesYXZ(freeCamPitch, freeCamYaw, 0)
 			end
 		end
+	end
+end))
+
+table.insert(connections, UserInputService.InputChanged:Connect(function(input, gp)
+	if gp or not CFG.FREE_CAM then return end
+	if input.UserInputType == Enum.UserInputType.MouseWheel then
+		local rot = CFrame.fromEulerAnglesYXZ(freeCamPitch, freeCamYaw, 0)
+		freeCamPos += rot.LookVector * (input.Position.Z * 10)
 	end
 end))
 
@@ -3082,6 +3104,7 @@ local function stopAll()
 	destroyCrabPlatform()
 	if CFG.FREE_CAM then pcall(function() setFreeCam(false) end) end
 	pcall(function() ContextActionService:UnbindAction(FREECAM_ACTION) end)
+	pcall(function() UserInputService.MouseBehavior = Enum.MouseBehavior.Default end)
 	saveCfg()
 	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
 	table.clear(connections)

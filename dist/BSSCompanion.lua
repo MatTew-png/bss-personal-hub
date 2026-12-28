@@ -2375,6 +2375,7 @@ local function dumpLiveSnapshot(copyToClip)
 				boots = tostring(eqAcc.Boots or ""),
 			},
 			materials = mats,
+			blender = type(stats.BlenderState) == "table" and stats.BlenderState or {},
 			codes = type(stats.Codes) == "table" and stats.Codes or {},
 			beequips = bqSummary,
 			stickers = stkSummary,

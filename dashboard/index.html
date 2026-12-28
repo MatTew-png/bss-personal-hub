@@ -286,7 +286,9 @@ async function poll() {
 
     document.getElementById("kTickets").textContent = `${m.Ticket || 0} Tix · ${m.Diamond || 0}/5 Egg`;
     const st = d.stickers || {};
-    document.getElementById("kStickers").textContent = `Stickers: Book ${st.bookCount || 0} · Inbox ${st.inboxCount || 0} · Stack ${st.stackCount || 0}`;
+    const bl = d.blender || {};
+    const blTxt = bl.Recipe && (bl.Count || 0) > 0 ? `Blender: ${bl.Recipe} x${bl.Count}` : "Blender: Idle";
+    document.getElementById("kStickers").textContent = `${blTxt} · Stack ${st.stackCount || 0}`;
 
     const craftOil = Math.floor((m.SunflowerSeed || 0) / 50);
     const craftBlue = Math.floor((m.Blueberry || 0) / 50);

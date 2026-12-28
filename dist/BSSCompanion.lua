@@ -48,6 +48,10 @@ local ClientStatCache = require(ReplicatedStorage:WaitForChild("ClientStatCache"
 local Events = require(ReplicatedStorage:WaitForChild("Events"))
 local HoneycombFileTools = require(ReplicatedStorage:WaitForChild("HoneycombFileTools"))
 local BeeStats = require(ReplicatedStorage:WaitForChild("BeeStats"))
+local BeeMutationsMod = nil
+pcall(function()
+	BeeMutationsMod = require(ReplicatedStorage.BeeStats:WaitForChild("BeeMutations"))
+end)
 local BeeTypes = require(ReplicatedStorage:WaitForChild("BeeTypes"))
 local StatTools = require(ReplicatedStorage:WaitForChild("StatTools"))
 local BadgesMod = nil
@@ -159,6 +163,7 @@ end
 local CFG = {
 	STATS_HUD = true,
 	DISABLE_3D = false,
+	BLACK_SCREEN = false,
 	FPS_CAP = 60,
 	HIDE_OTHER_BEES = false,
 	ANTI_AFK = true,
@@ -171,6 +176,8 @@ local CFG = {
 	AUTO_BUY_TREATS = false,
 	AUTO_BUY_BASIC_EGG = false,
 	MAX_BASIC_EGG_PRICE = 10000000,
+	MUTATE_USE_NEON = true,
+	MUTATE_TARGET = "Any",
 	-- Blender
 	AUTO_BLENDER = false,
 	BLENDER_RECIPE = "AUTO (Diamond Mask)",
@@ -178,6 +185,7 @@ local CFG = {
 	-- Badges & Smart Director
 	AUTO_BADGES = true,
 	SMART_MASK = true,
+	COMBAT_ATTACK_MASK = true,
 	SMART_TOOL = true,
 	PETAL_CATCHER = false,
 	SMART_CATCHER = true,
@@ -216,6 +224,7 @@ pcall(function()
 	end
 end)
 CFG.DISABLE_3D = false -- always start visible on boot
+CFG.BLACK_SCREEN = false -- always start visible on boot
 CFG.FREE_CAM = false -- always start normal camera on boot
 
 -- =========================================================
@@ -375,6 +384,95 @@ local gui = make("ScreenGui", {
 	DisplayOrder = 145,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, PlayerGui)
+
+-- 0) Fullscreen Black Screen AFK Overlay (Ultra-low power GPU mode with center live telemetry)
+local blackScreenFrame = make("Frame", {
+	Name = "BlackScreenAFK",
+	Position = UDim2.fromOffset(0, 0),
+	Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = Color3.fromRGB(5, 6, 8),
+	BorderSizePixel = 0,
+	Visible = false,
+	Active = true,
+	ZIndex = 900,
+}, gui)
+local bsCenter = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(480, 230),
+	BackgroundColor3 = Color3.fromRGB(12, 14, 18),
+	BorderSizePixel = 0,
+	ZIndex = 901,
+}, blackScreenFrame)
+make("UICorner", { CornerRadius = UDim.new(0, 14) }, bsCenter)
+stroke(bsCenter, C.Amber, 1.2, 0.55)
+make("TextLabel", {
+	Position = UDim2.fromOffset(0, 18),
+	Size = UDim2.new(1, 0, 0, 20),
+	BackgroundTransparency = 1,
+	Font = F.Bold,
+	Text = LocalPlayer.Name .. "  ·  AFK BLACK SCREEN MODE",
+	TextSize = 13,
+	TextColor3 = C.Amber,
+	ZIndex = 902,
+}, bsCenter)
+local bsHoneyLbl = make("TextLabel", {
+	Position = UDim2.fromOffset(0, 44),
+	Size = UDim2.new(1, 0, 0, 40),
+	BackgroundTransparency = 1,
+	Font = F.Bold,
+	Text = "0",
+	TextSize = 32,
+	TextColor3 = C.Text,
+	ZIndex = 902,
+}, bsCenter)
+local bsRateLbl = make("TextLabel", {
+	Position = UDim2.fromOffset(0, 86),
+	Size = UDim2.new(1, 0, 0, 24),
+	BackgroundTransparency = 1,
+	Font = F.Med,
+	Text = "+0/hr  ·  Pollen 0%",
+	TextSize = 16,
+	TextColor3 = C.GreenHi,
+	ZIndex = 902,
+}, bsCenter)
+local bsInfoLbl = make("TextLabel", {
+	Position = UDim2.fromOffset(20, 116),
+	Size = UDim2.new(1, -40, 0, 22),
+	BackgroundTransparency = 1,
+	Font = F.Reg,
+	Text = "Field: --",
+	TextSize = 13,
+	TextColor3 = C.Dim,
+	TextTruncate = Enum.TextTruncate.AtEnd,
+	ZIndex = 902,
+}, bsCenter)
+local bsGoalLbl = make("TextLabel", {
+	Position = UDim2.fromOffset(20, 140),
+	Size = UDim2.new(1, -40, 0, 22),
+	BackgroundTransparency = 1,
+	Font = F.Med,
+	Text = "Goal: --",
+	TextSize = 13,
+	TextColor3 = C.Amber,
+	TextTruncate = Enum.TextTruncate.AtEnd,
+	ZIndex = 902,
+}, bsCenter)
+local bsExitBtn = make("TextButton", {
+	AnchorPoint = Vector2.new(0.5, 0),
+	Position = UDim2.new(0.5, 0, 0, 174),
+	Size = UDim2.fromOffset(220, 34),
+	BackgroundColor3 = C.CardAlt,
+	BorderSizePixel = 0,
+	Font = F.Bold,
+	Text = "Exit Black Screen (F7)",
+	TextSize = 13,
+	TextColor3 = C.Text,
+	AutoButtonColor = true,
+	ZIndex = 902,
+}, bsCenter)
+make("UICorner", { CornerRadius = UDim.new(0, 8) }, bsExitBtn)
+stroke(bsExitBtn, C.Border, 1, 0.2)
 
 -- 1) Floating Stats HUD (Left-side monitor card)
 local statsHud = make("Frame", {
@@ -1058,7 +1156,18 @@ local rollNextBtn = makeActionBtn(rollCard, 2, "Next Ungifted Slot", C.CardAlt, 
 local rollStartBtn = makeActionBtn(rollCard, 3, "Start Gifted Basic Roller", C.Blue, function() end)
 makeLabel(rollCard, 4, "Alternates Basic Egg and Royal Jelly. Stops immediately on any Gifted bee (never overwrites existing Gifted).", C.Muted, 11)
 
-local hiveQuickCard = makeCard(hiveR, 2, "Hive Actions")
+local mutateCard = makeCard(hiveR, 2, "Auto Mutate Bees (Neon + Bitterberry)")
+local MUTATE_TARGETS = { "Any", "Ability Rate", "Energy", "Gather Amount", "Attack", "Convert Rate", "Critical Chance", "Movespeed" }
+local mutateTargetIdx = 1
+for i, mt in ipairs(MUTATE_TARGETS) do if mt == CFG.MUTATE_TARGET then mutateTargetIdx = i end end
+local mutateSlotLbl = makeLabel(mutateCard, 1, "Target bee: Auto (Next Unmutated Bee)", C.Dim, 12)
+local mutateSlotBtn = makeActionBtn(mutateCard, 2, "Cycle Bee Slot (Auto / Specific)", C.CardAlt, function() end)
+local mutateGoalBtn = makeActionBtn(mutateCard, 3, "Want Mutation: " .. CFG.MUTATE_TARGET, C.CardAlt, function() end)
+makeSwitch(mutateCard, 4, "Feed 1 Neonberry first (4x chance)", function() return CFG.MUTATE_USE_NEON end, function(v) CFG.MUTATE_USE_NEON = v end)
+local mutateStartBtn = makeActionBtn(mutateCard, 5, "Start Auto Mutate", C.Green, function() end)
+makeLabel(mutateCard, 6, "Feeds 1 Neonberry -> 10 Bitterberry batches until target mutation lands. Ideal for DBQuest5, ScienceBearXmas26, and Endgame Hive Combos!", C.Muted, 11)
+
+local hiveQuickCard = makeCard(hiveR, 3, "Hive Actions")
 makeActionBtn(hiveQuickCard, 1, "Go to Hive", C.CardAlt, function()
 	local plat = getMyHivePlatform()
 	local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
@@ -1073,7 +1182,7 @@ makeActionBtn(hiveQuickCard, 2, "Convert Now", C.AmberDim, function()
 	pcall(function() Events.ClientCall("PlayerHiveCommand", "ToggleHoneyMaking") end)
 end)
 
-local ssaCard = makeCard(hiveR, 3, "SSA Missing Gifted Checklist")
+local ssaCard = makeCard(hiveR, 4, "SSA Missing Gifted Checklist")
 local ssaMissingLbl = makeLabel(ssaCard, 1, "Loading...", C.Dim, 12)
 
 -- ---------- TAB 3: TOYS & SHOP (AUTO-BLENDER + BADGES) ----------
@@ -1235,14 +1344,15 @@ makeLabel(badgeCard, 5, "Safe: Never deletes Beequips or spends Boost codes/Tick
 
 local directorCard = makeCard(shopR, 2, "Smart Auto-Director (Brain Upgrade)")
 makeSwitch(directorCard, 1, "Smart Auto-Mask (Blue/Red/White field)", function() return CFG.SMART_MASK end, function(v) CFG.SMART_MASK = v end)
-makeSwitch(directorCard, 2, "Smart Auto-Tool (Restore best tool)", function() return CFG.SMART_TOOL end, function(v) CFG.SMART_TOOL = v end)
-makeSwitch(directorCard, 3, "Play Anomalies (Bamboo/Sunflower/Brambles)", function() return CFG.CHASE_BEESMAS_PLANTS end, function(v) CFG.CHASE_BEESMAS_PLANTS = v end)
-makeSwitch(directorCard, 4, "Smart Catcher (Lobs/Stars/Coconuts/Precise)", function() return CFG.SMART_CATCHER end, function(v) CFG.SMART_CATCHER = v end)
-makeSwitch(directorCard, 5, "Smart Boss & Ant Challenge Dodge", function() return CFG.SMART_BOSS_DODGE end, function(v) CFG.SMART_BOSS_DODGE = v end)
-makeSwitch(directorCard, 6, "Auto-Catch Bloom Petals (100% catch)", function() return CFG.PETAL_CATCHER end, function(v) CFG.PETAL_CATCHER = v end)
-makeSwitch(directorCard, 7, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
-makeSwitch(directorCard, 8, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
-local directorStatusLbl = makeLabel(directorCard, 9, "Director Pro: Mask + Tool + Anomalies + Catcher + Boss Dodge", C.GreenHi, 11)
+makeSwitch(directorCard, 2, "Combat Attack Mask (Fire/Demon vs Bosses)", function() return CFG.COMBAT_ATTACK_MASK end, function(v) CFG.COMBAT_ATTACK_MASK = v end)
+makeSwitch(directorCard, 3, "Smart Auto-Tool (Restore best tool)", function() return CFG.SMART_TOOL end, function(v) CFG.SMART_TOOL = v end)
+makeSwitch(directorCard, 4, "Play Anomalies (Bamboo/Sunflower/Brambles)", function() return CFG.CHASE_BEESMAS_PLANTS end, function(v) CFG.CHASE_BEESMAS_PLANTS = v end)
+makeSwitch(directorCard, 5, "Smart Catcher (Lobs/Stars/Coconuts/Precise)", function() return CFG.SMART_CATCHER end, function(v) CFG.SMART_CATCHER = v end)
+makeSwitch(directorCard, 6, "Smart Boss & Ant Challenge Dodge", function() return CFG.SMART_BOSS_DODGE end, function(v) CFG.SMART_BOSS_DODGE = v end)
+makeSwitch(directorCard, 7, "Auto-Catch Bloom Petals (100% catch)", function() return CFG.PETAL_CATCHER end, function(v) CFG.PETAL_CATCHER = v end)
+makeSwitch(directorCard, 8, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
+makeSwitch(directorCard, 9, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
+local directorStatusLbl = makeLabel(directorCard, 10, "Director Pro: Mask + AttackMask + Tool + Anomalies + Catcher + Dodge", C.GreenHi, 11)
 
 -- Verified WarningDisk Classifier (audited against all 6 MakeWarningDisk callers in BSS client dump)
 -- Returns: "hostile" | "combo" | "meteor" | "friendly" | "other"
@@ -1519,19 +1629,30 @@ makeActionBtn(hudOptCard, 2, "Reset Session & Honey/hr", C.CardAlt, function()
 	sessionStartHoney = getCoreVal("Honey")
 end)
 
-local perfCard = makeCard(hudR, 1, "Performance")
+local perfCard = makeCard(hudR, 1, "Performance & AFK Black Screen")
 local paint3DSwitch = nil
+local paintBlackSwitch = nil
+local function applyBlackScreen(on)
+	CFG.BLACK_SCREEN = on
+	blackScreenFrame.Visible = on
+	if paintBlackSwitch then paintBlackSwitch() end
+end
 local function apply3DState(disabled)
 	CFG.DISABLE_3D = disabled
 	pcall(function() RunService:Set3dRenderingEnabled(not disabled) end)
+	applyBlackScreen(disabled)
 	if paint3DSwitch then paint3DSwitch() end
 end
-paint3DSwitch = makeSwitch(perfCard, 1, "Disable 3D rendering (F7)", function() return CFG.DISABLE_3D end, function(v) apply3DState(v) end)
-makeSwitch(perfCard, 2, "Hide other players' bees", function() return CFG.HIDE_OTHER_BEES end, function(v) CFG.HIDE_OTHER_BEES = v end)
-makeStepper(perfCard, 3, "FPS Cap", " fps", 10, 120, 5, function() return CFG.FPS_CAP end, function(v)
+paint3DSwitch = makeSwitch(perfCard, 1, "Disable 3D + Black Screen (F7)", function() return CFG.DISABLE_3D end, function(v) apply3DState(v) end)
+paintBlackSwitch = makeSwitch(perfCard, 2, "Black Screen Overlay Only", function() return CFG.BLACK_SCREEN end, function(v) applyBlackScreen(v) end)
+makeSwitch(perfCard, 3, "Hide other players' bees", function() return CFG.HIDE_OTHER_BEES end, function(v) CFG.HIDE_OTHER_BEES = v end)
+makeStepper(perfCard, 4, "FPS Cap", " fps", 10, 120, 5, function() return CFG.FPS_CAP end, function(v)
 	CFG.FPS_CAP = v
 	pcall(function() if type(setfpscap) == "function" then setfpscap(v) end end)
 end)
+table.insert(connections, bsExitBtn.Activated:Connect(function()
+	apply3DState(false)
+end))
 
 -- ---------- TAB 5: MOVEMENT & SERVER ----------
 local moveCard = makeCard(moveL, 1, "Movement & Camera")
@@ -1859,6 +1980,109 @@ table.insert(connections, crabToggleBtn.Activated:Connect(function()
 	end)
 end))
 
+local antHoverCard = makeCard(moveR, 3, "Ant Challenge Hover Mode (Safe)")
+local antHoverStatusLbl = makeLabel(antHoverCard, 1, "Status: Idle (Start Ant Challenge, then hover above ground ants)", C.Dim, 12)
+local antHoverBtn = makeActionBtn(antHoverCard, 2, "Start Ant Challenge Hover", C.Blue, function() end)
+makeLabel(antHoverCard, 3, "Floats +13.5 studs above Ant Field floor (ground ants cannot touch you) and dodges Flying Ants horizontally while your bees rack up score!", C.Muted, 11)
+
+local antHoverActive = false
+local antPlatform = nil
+local function destroyAntPlatform()
+	if antPlatform and antPlatform.Parent then pcall(function() antPlatform:Destroy() end) end
+	antPlatform = nil
+end
+
+table.insert(connections, antHoverBtn.Activated:Connect(function()
+	if antHoverActive then
+		antHoverActive = false
+		destroyAntPlatform()
+		antHoverBtn.BackgroundColor3 = C.Blue
+		antHoverBtn.Text = "Start Ant Challenge Hover"
+		antHoverStatusLbl.Text = "Status: Stopped"
+		return
+	end
+	antHoverActive = true
+	antHoverBtn.BackgroundColor3 = C.Red
+	antHoverBtn.Text = "Stop Ant Challenge Hover"
+	notify("Ant Hover ON", "Enter Ant Challenge — character will float safely above ants!")
+	task.spawn(function()
+		pcall(function()
+			while running and antHoverActive do
+				local fz = workspace:FindFirstChild("FlowerZones")
+				local antZone = fz and fz:FindFirstChild("Ant Field")
+				local char = LocalPlayer.Character
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if not antZone or not hrp or not hum or hum.Health <= 0 then
+					antHoverStatusLbl.Text = "Status: Waiting for character..."
+					task.wait(0.4)
+				else
+					local fPos = antZone.Position
+					local halfX = antZone.Size.X * 0.42
+					local halfZ = antZone.Size.Z * 0.42
+					local rel = antZone.CFrame:PointToObjectSpace(hrp.Position)
+					local inAntField = (math.abs(rel.X) <= antZone.Size.X * 0.55 and math.abs(rel.Z) <= antZone.Size.Z * 0.55)
+					if not inAntField then
+						destroyAntPlatform()
+						antHoverStatusLbl.Text = "Status: Waiting to enter Ant Field..."
+						task.wait(0.4)
+					else
+						local hoverY = fPos.Y + antZone.Size.Y * 0.5 + 13.5
+						if not antPlatform or not antPlatform.Parent then
+							antPlatform = Instance.new("Part")
+							antPlatform.Name = "BSSAntHoverPlatform"
+							antPlatform.Size = Vector3.new(12, 1, 12)
+							antPlatform.Anchored = true
+							antPlatform.CanCollide = true
+							antPlatform.Transparency = 0.85
+							antPlatform.Material = Enum.Material.ForceField
+							antPlatform.Color = Color3.fromRGB(59, 130, 246)
+							antPlatform.Parent = workspace
+						end
+						local targetX, targetZ = fPos.X, fPos.Z
+						local flyingThreat = Vector3.zero
+						local flyingCnt = 0
+						local monsters = workspace:FindFirstChild("Monsters")
+						if monsters then
+							for _, m in ipairs(monsters:GetChildren()) do
+								if string.find(string.lower(m.Name), "flying ant", 1, true) then
+									local mp = m:IsA("Model") and (m.PrimaryPart or m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart")) or (m:IsA("BasePart") and m)
+									if mp then
+										local diff = Vector3.new(hrp.Position.X - mp.Position.X, 0, hrp.Position.Z - mp.Position.Z)
+										if diff.Magnitude < 16 and diff.Magnitude > 0.05 then
+											flyingThreat += diff.Unit * (16 - diff.Magnitude)
+											flyingCnt += 1
+										end
+									end
+								end
+							end
+						end
+						if flyingCnt > 0 then
+							local d = flyingThreat.Unit
+							targetX = math.clamp(hrp.Position.X + d.X * 15, fPos.X - halfX, fPos.X + halfX)
+							targetZ = math.clamp(hrp.Position.Z + d.Z * 15, fPos.Z - halfZ, fPos.Z + halfZ)
+							antHoverStatusLbl.Text = "Status: Hovering + Dodging " .. tostring(flyingCnt) .. " Flying Ant(s)!"
+						else
+							local t = os.clock() * 0.8
+							targetX = fPos.X + math.cos(t) * math.min(12, halfX * 0.6)
+							targetZ = fPos.Z + math.sin(t) * math.min(8, halfZ * 0.5)
+							antHoverStatusLbl.Text = "Status: Hovering safely (+13.5 studs) in Ant Field"
+						end
+						antPlatform.CFrame = CFrame.new(targetX, hoverY, targetZ)
+						hrp.AssemblyLinearVelocity = Vector3.zero
+						hrp.CFrame = CFrame.new(targetX, hoverY + 3.1, targetZ)
+						task.wait(0.10)
+					end
+				end
+			end
+		end)
+		antHoverActive = false
+		destroyAntPlatform()
+		antHoverBtn.BackgroundColor3 = C.Blue
+		antHoverBtn.Text = "Start Ant Challenge Hover"
+	end)
+end))
+
 -- ---------- TAB 6: ATLAS GUIDE ----------
 local atlasCardL = makeCard(atlasL, 1, "Atlas v1.0 Auto-Max Preset (1-Click)")
 makeActionBtn(atlasCardL, 1, "Copy Atlas v1.0 Auto-Max JSON", C.AmberDim, function()
@@ -1933,6 +2157,147 @@ table.insert(connections, rollNextBtn.Activated:Connect(function()
 		rollSlotIndex = (rollSlotIndex % #rollCandidates) + 1
 		updateRollSlotLabel()
 	end
+end))
+
+-- Auto Mutate Bees State & Logic (Verified against ReplicatedStorage.BeeStats.BeeMutations -> cell.Mutas)
+local mutateSlotIndex = 0 -- 0 = Auto (Next Unmutated Bee), 1..N = Specific cell index
+local mutateAllCells = {}
+local function getCellMutationLabel(stats, x, y)
+	local hc = stats and stats.Honeycomb
+	if type(hc) ~= "table" then return nil, nil end
+	local col = hc[x] or hc[tostring(x)]
+	local cell = type(col) == "table" and (col[y] or col[tostring(y)]) or nil
+	if type(cell) ~= "table" or type(cell.Mutas) ~= "table" then return nil, nil end
+	for k, v in pairs(cell.Mutas) do
+		local grp = tostring(k)
+		if BeeMutationsMod and type(BeeMutationsMod.GetMutationDef) == "function" then
+			local okD, def = pcall(BeeMutationsMod.GetMutationDef, k)
+			if okD and type(def) == "table" and def.Group then grp = tostring(def.Group) end
+		end
+		return grp, k
+	end
+	return nil, nil
+end
+
+local function updateMutateSlotLabel()
+	if mutateSlotIndex == 0 or #mutateAllCells == 0 then
+		mutateSlotLbl.Text = "Target bee: Auto (Next Unmutated Bee)"
+		return
+	end
+	if mutateSlotIndex > #mutateAllCells then mutateSlotIndex = 0; mutateSlotLbl.Text = "Target bee: Auto (Next Unmutated Bee)"; return end
+	local c = mutateAllCells[mutateSlotIndex]
+	local mGrp = getCellMutationLabel(getStats(), c.x, c.y)
+	mutateSlotLbl.Text = string.format("Slot [%d/%d]: (%d,%d) %s Lv.%d [%s]", mutateSlotIndex, #mutateAllCells, c.x, c.y, c.type, c.lvl, mGrp or "No Mut")
+end
+
+table.insert(connections, mutateSlotBtn.Activated:Connect(function()
+	local stats = getStats()
+	mutateAllCells = getHiveCells(stats)
+	if #mutateAllCells == 0 then mutateSlotIndex = 0 else mutateSlotIndex = (mutateSlotIndex + 1) % (#mutateAllCells + 1) end
+	updateMutateSlotLabel()
+end))
+
+table.insert(connections, mutateGoalBtn.Activated:Connect(function()
+	mutateTargetIdx = (mutateTargetIdx % #MUTATE_TARGETS) + 1
+	CFG.MUTATE_TARGET = MUTATE_TARGETS[mutateTargetIdx]
+	mutateGoalBtn.Text = "Want Mutation: " .. CFG.MUTATE_TARGET
+	saveCfg()
+end))
+
+table.insert(connections, mutateStartBtn.Activated:Connect(function()
+	if hiveJobActive then
+		hiveJobActive = false
+		setHiveStatus("Stopping Auto Mutate...")
+		return
+	end
+	hiveJobActive = true
+	mutateStartBtn.BackgroundColor3 = C.Red
+	mutateStartBtn.Text = "Stop Auto Mutate"
+	task.spawn(function()
+		pcall(function()
+			local stats = getStats()
+			if not stats then return end
+			mutateAllCells = getHiveCells(stats)
+			local targetCell = nil
+			if mutateSlotIndex > 0 and mutateSlotIndex <= #mutateAllCells then
+				targetCell = mutateAllCells[mutateSlotIndex]
+			else
+				for _, c in ipairs(mutateAllCells) do
+					local mGrp = getCellMutationLabel(stats, c.x, c.y)
+					if not mGrp then targetCell = c; break end
+				end
+				if not targetCell and #mutateAllCells > 0 then targetCell = mutateAllCells[1] end
+			end
+			if not targetCell then
+				setHiveStatus("Auto Mutate: No hive bees found!")
+				return
+			end
+
+			local want = CFG.MUTATE_TARGET
+			local tx, ty = targetCell.x, targetCell.y
+			local initGrp, initKey = getCellMutationLabel(stats, tx, ty)
+
+			-- Step 1: Feed 1 Neonberry first for 4x Bitterberry mutation chance!
+			if CFG.MUTATE_USE_NEON and getEggCount(stats, "Neonberry") >= 1 then
+				setHiveStatus(string.format("Mutating (%d,%d) %s: Feeding 1 Neonberry...", tx, ty, targetCell.type))
+				local nc, okN, nhc = Events.ClientCall("ConstructHiveCellFromEgg", tx, ty, "Neonberry", 1, false, nil)
+				if okN then
+					pcall(function()
+						ClientStatCache:Set({ "Eggs", "Neonberry" }, nc)
+						if type(nhc) == "table" then ClientStatCache:Set("Honeycomb", nhc) end
+					end)
+				end
+				task.wait(0.35)
+			end
+
+			-- Step 2: Feed Bitterberries in batches of 10 until target mutation lands!
+			local fedTotal = 0
+			while running and hiveJobActive do
+				stats = getStats()
+				if not stats then break end
+				local curGrp, curKey = getCellMutationLabel(stats, tx, ty)
+				local matched = false
+				if curGrp then
+					if want == "Any" then
+						matched = (initKey == nil) or (fedTotal > 0 and curKey ~= initKey)
+					else
+						matched = (string.lower(curGrp) == string.lower(want))
+					end
+				end
+				if matched then
+					local msg = string.format("Mutated (%d,%d) %s -> %s! (%d Bitterberries)", tx, ty, targetCell.type, tostring(curGrp), fedTotal)
+					setHiveStatus(msg)
+					notify("Auto Mutate Success!", msg)
+					updateMutateSlotLabel()
+					break
+				end
+
+				local bbOwned = getEggCount(stats, "Bitterberry")
+				if bbOwned < 1 then
+					setHiveStatus("Stopped: Out of Bitterberries! (" .. fedTotal .. " used)")
+					notify("Auto Mutate Stopped", "Out of Bitterberries!")
+					break
+				end
+				local batch = math.min(10, bbOwned)
+				setHiveStatus(string.format("Mutating (%d,%d) %s -> %s (%d BB used, %d left)", tx, ty, targetCell.type, want, fedTotal, bbOwned))
+				local nc, okB, nhc = Events.ClientCall("ConstructHiveCellFromEgg", tx, ty, "Bitterberry", batch, false, nil)
+				if okB then
+					fedTotal += batch
+					pcall(function()
+						ClientStatCache:Set({ "Eggs", "Bitterberry" }, nc)
+						if type(nhc) == "table" then ClientStatCache:Set("Honeycomb", nhc) end
+					end)
+				else
+					setHiveStatus("Mutate failed (stand closer to your hive!)")
+					break
+				end
+				task.wait(0.35)
+			end
+		end)
+		hiveJobActive = false
+		mutateStartBtn.BackgroundColor3 = C.Green
+		mutateStartBtn.Text = "Start Auto Mutate"
+	end)
 end))
 
 local function pickDiamondMaskRecipe(stats)
@@ -2277,7 +2642,7 @@ local proCatchCount = 0
 local lastBeesmasPlantName = nil
 table.insert(threads, task.spawn(function()
 	while running do
-		if not smartCrabActive then
+		if not smartCrabActive and not antHoverActive then
 			pcall(function()
 				local char = LocalPlayer.Character
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -2588,6 +2953,12 @@ local function refreshUI()
 	hudEarnedVal.Text = "+" .. fmtNum(earned)
 	hudSessionVal.Text = fmtDuration(elapsed)
 	miniPill.Text = string.format("BSS  |  %s (+%s/hr)  |  %d%%  |  F8", fmtNum(honey), fmtNum(rateHr), pct)
+	if CFG.BLACK_SCREEN then
+		bsHoneyLbl.Text = fmtNum(honey)
+		bsRateLbl.Text = string.format("+%s/hr  ·  Pollen %d%%  ·  Earned +%s", fmtNum(rateHr), pct, fmtNum(earned))
+		bsInfoLbl.Text = "Field: " .. fieldName .. "  ·  " .. string.gsub(hudAtlasStatusVal.Text, "\n", " | ")
+		bsGoalLbl.Text = hudGoalVal.Text
+	end
 
 	if not stats then return end
 
@@ -2868,7 +3239,7 @@ table.insert(threads, task.spawn(function()
 				writefile(LIVE_LOG_FILE, table.concat(liveLogLines, "\n"))
 			end)
 		end
-		if CFG.ANTI_STUCK and not smartCrabActive then
+		if CFG.ANTI_STUCK and not smartCrabActive and not antHoverActive then
 			pcall(function()
 				local char = LocalPlayer.Character
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -2950,23 +3321,59 @@ table.insert(threads, task.spawn(function()
 			end
 		end
 
-		-- Smart Auto-Mask: equip optimal owned mask for current field color (no shop walk!)
-		if CFG.SMART_MASK then
+		-- Smart Auto-Mask: Combat Attack Mask vs Bosses/Ant Field, otherwise optimal field color mask (no shop walk!)
+		if CFG.SMART_MASK or CFG.COMBAT_ATTACK_MASK then
 			pcall(function()
 				local stats = getStats()
 				if not stats then return end
 				local fieldName = getCurrentField()
-				local BLUE_F = { ["Pine Tree Forest"] = true, ["Bamboo Field"] = true, ["Blue Flower Field"] = true, ["Stump Field"] = true }
-				local RED_F = { ["Pepper Patch"] = true, ["Rose Field"] = true, ["Strawberry Field"] = true, ["Mushroom Field"] = true }
-				local WHITE_F = { ["Coconut Field"] = true, ["Spider Field"] = true, ["Pineapple Patch"] = true, ["Pumpkin Patch"] = true, ["Dandelion Field"] = true, ["Sunflower Field"] = true, ["Clover Field"] = true, ["Cactus Field"] = true, ["Mountain Top Field"] = true }
 				local order = nil
-				if BLUE_F[fieldName] then
-					order = { "Diamond Mask", "Bubble Mask" }
-				elseif RED_F[fieldName] then
-					order = { "Demon Mask", "Fire Mask" }
-				elseif WHITE_F[fieldName] then
-					order = { "Gummy Mask", "Honey Mask", "Diamond Mask", "Bubble Mask" }
+				local reason = fieldName
+
+				-- Priority 1: Combat Attack Mask (Demon Mask -> Fire Mask) when fighting Bosses or in Ant Challenge!
+				if CFG.COMBAT_ATTACK_MASK then
+					local inBossCombat = smartCrabActive or antHoverActive or (fieldName == "Ant Field")
+					if not inBossCombat then
+						local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+						local monsters = workspace:FindFirstChild("Monsters")
+						if hrp and monsters then
+							local myPos = hrp.Position
+							for _, m in ipairs(monsters:GetChildren()) do
+								local mn = string.lower(m.Name)
+								if string.find(mn, "crab", 1, true) or string.find(mn, "snail", 1, true) or string.find(mn, "king beetle", 1, true)
+									or string.find(mn, "tunnel bear", 1, true) or string.find(mn, "mondo", 1, true) or string.find(mn, "vicious", 1, true)
+									or string.find(mn, "windy", 1, true) or string.find(mn, "stick bug", 1, true) or string.find(mn, "snowbear", 1, true) then
+									local mp = m:IsA("Model") and (m.PrimaryPart or m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart")) or (m:IsA("BasePart") and m)
+									if mp and (mp.Position - myPos).Magnitude <= 75 then
+										inBossCombat = true
+										reason = "Boss: " .. m.Name
+										break
+									end
+								end
+							end
+						end
+					else
+						reason = "Combat (" .. fieldName .. ")"
+					end
+					if inBossCombat then
+						order = { "Demon Mask", "Fire Mask" }
+					end
 				end
+
+				-- Priority 2: Optimal Field Color Mask when farming
+				if not order and CFG.SMART_MASK then
+					local BLUE_F = { ["Pine Tree Forest"] = true, ["Bamboo Field"] = true, ["Blue Flower Field"] = true, ["Stump Field"] = true }
+					local RED_F = { ["Pepper Patch"] = true, ["Rose Field"] = true, ["Strawberry Field"] = true, ["Mushroom Field"] = true }
+					local WHITE_F = { ["Coconut Field"] = true, ["Spider Field"] = true, ["Pineapple Patch"] = true, ["Pumpkin Patch"] = true, ["Dandelion Field"] = true, ["Sunflower Field"] = true, ["Clover Field"] = true, ["Cactus Field"] = true, ["Mountain Top Field"] = true }
+					if BLUE_F[fieldName] then
+						order = { "Diamond Mask", "Bubble Mask" }
+					elseif RED_F[fieldName] then
+						order = { "Demon Mask", "Fire Mask" }
+					elseif WHITE_F[fieldName] then
+						order = { "Gummy Mask", "Honey Mask", "Diamond Mask", "Bubble Mask" }
+					end
+				end
+
 				if order then
 					local eqHat = type(stats.EquippedAccessories) == "table" and stats.EquippedAccessories.Hat or ""
 					local best = nil
@@ -2982,7 +3389,7 @@ table.insert(threads, task.spawn(function()
 									ItemPackagesMod.Equip(pack, stats)
 								end
 							end)
-							directorStatusLbl.Text = "Auto-Mask: Equipped " .. best .. " (" .. fieldName .. ")"
+							directorStatusLbl.Text = "Auto-Mask: Equipped " .. best .. " (" .. reason .. ")"
 						end
 					end
 				end
@@ -3101,7 +3508,9 @@ local function stopAll()
 	running = false
 	hiveJobActive = false
 	smartCrabActive = false
+	antHoverActive = false
 	destroyCrabPlatform()
+	destroyAntPlatform()
 	if CFG.FREE_CAM then pcall(function() setFreeCam(false) end) end
 	pcall(function() ContextActionService:UnbindAction(FREECAM_ACTION) end)
 	pcall(function() UserInputService.MouseBehavior = Enum.MouseBehavior.Default end)
@@ -3126,4 +3535,4 @@ end
 
 selectTab("roadmap")
 pcall(refreshUI)
-notify("BSS Companion v2.3 Pro", "Fixed Anomalies (Active Shoots + 3D Token + Active Brambles + Sunflower Beams)")
+notify("BSS Companion v2.4 Pro", "Loaded (AttackMask + AntHover + BlackScreen F7 + AutoMutate + FreeCam F6)")

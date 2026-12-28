@@ -2,6 +2,13 @@
 -- Usage:
 --   loadstring(game:HttpGet("https://raw.githubusercontent.com/MatTew-png/bss-personal-hub/main/dist/companion.lua"))()
 
+-- Guard: only run in Bee Swarm Simulator
+local BSS_PLACES = { [1537690962] = true, [4079902982] = true }
+if not BSS_PLACES[game.PlaceId] and not game:GetService("ReplicatedStorage"):FindFirstChild("ClientStatCache") then
+	print("[BSS Companion] Skipped (not Bee Swarm Simulator, PlaceId=" .. tostring(game.PlaceId) .. ")")
+	return
+end
+
 local REPO = "MatTew-png/bss-personal-hub"
 local FILE = "dist/BSSCompanion.lua"
 

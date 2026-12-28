@@ -4,6 +4,13 @@
 --   loadstring(game:HttpGet("https://raw.githubusercontent.com/MatTew-png/bss-personal-hub/main/dist/loader.lua"))()
 -- Credit: Atlas BSS (https://github.com/Chris12089/atlasbss, AGPL-3.0)
 
+-- Guard: only run in Bee Swarm Simulator (1537690962 / Hive Hub 1537690962)
+local BSS_PLACES = { [1537690962] = true, [4079902982] = true }
+if not BSS_PLACES[game.PlaceId] and not game:GetService("ReplicatedStorage"):FindFirstChild("ClientStatCache") then
+	print("[BSS Personal Hub] Skipped (not Bee Swarm Simulator, PlaceId=" .. tostring(game.PlaceId) .. ")")
+	return
+end
+
 local REPO = "MatTew-png/bss-personal-hub"
 local COMPANION_FILE = "dist/BSSCompanion.lua"
 local ATLAS_SOURCES = {

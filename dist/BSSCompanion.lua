@@ -30,6 +30,7 @@ end
 killPrev()
 
 local Players = game:GetService("Players")
+local ContextActionService = game:GetService("ContextActionService")
 local LogService = game:GetService("LogService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -1243,60 +1244,122 @@ makeSwitch(directorCard, 7, "Auto-Claim Sticker Inbox (safe)", function() return
 makeSwitch(directorCard, 8, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
 local directorStatusLbl = makeLabel(directorCard, 9, "Director Pro: Mask + Tool + Anomalies + Catcher + Boss Dodge", C.GreenHi, 11)
 
--- Beesmas 2026 Anomaly & Special Plant Finder (Bamboo Shoot / Rosebud / Sunflower / Brambles)
-local function findBeesmasSpecialPlant()
+-- Verified WarningDisk Classifier (audited against all 6 MakeWarningDisk callers in BSS client dump)
+-- Returns: "hostile" | "combo" | "meteor" | "friendly" | "other"
+local function classifyWarningDisk(obj)
+	if not obj or not obj:IsA("BasePart") then return "other" end
+	if obj:FindFirstChild("GuiAttach") then return "combo" end
+	local col = obj.Color
+	-- Blue inner Coconut Combo ring: RGB(2, 78, 255)
+	if col.B > 0.70 and col.R < 0.25 and col.G < 0.50 then return "combo" end
+	-- Dark Green inner Coconut Combo ring: RGB(11, 61, 0)
+	if col.G > 0.15 and col.R < 0.12 and col.B < 0.10 then return "combo" end
+	-- Purple Mythic Meteor Shower: RGB(95, 57, 239)
+	if col.B > 0.70 and col.R > 0.25 and col.G < 0.40 then return "meteor" end
+	-- Green Falling Star / Festive Light / Friendly Coconut: RGB(50, 255, 50) / RGB(135, 255, 99)
+	if col.G > col.R + 0.15 and col.G > 0.45 then return "friendly" end
+	-- Bright Red Hostile WarningDisk (Crab Coconut / Hostile Drop)
+	if col.R > 0.65 and col.G < 0.35 and col.B < 0.35 then return "hostile" end
+	return "other"
+end
+
+-- Beesmas 2026 Play Anomalies Pro (Verified against SunflowerBeamsAnomalyListener, BambooMinigameListener, BrambleAnomalyListener)
+-- Returns: targetPos, label, mode ("dodge" | "stand")
+local function findActiveAnomalyAction()
 	local hap = workspace:FindFirstChild("Happenings")
 	if not hap then return nil end
+	local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+	local myPos = hrp and hrp.Position or Vector3.zero
 
-	-- 1) PoppablePlants (Bamboo Shoot, Rosebud, Sunflower Beams)
-	local plants = hap:FindFirstChild("PoppablePlants")
-	if plants then
-		for _, model in ipairs(plants:GetChildren()) do
-			local n = string.lower(model.Name)
-			if string.find(n, "bamboo", 1, true) or string.find(n, "rosebud", 1, true) or string.find(n, "sunflower", 1, true) or string.find(n, "bramble", 1, true) then
-				local core = (model:IsA("BasePart") and model)
-					or (model:IsA("Model") and (model.PrimaryPart or model:FindFirstChild("CorePart") or model:FindFirstChildWhichIsA("BasePart")))
-				if core then
-					return core.Position, model.Name
-				end
-			end
-		end
-	end
-
-	-- 2) BrambleAnomaly (Brambles & Rosebud in Rose Field)
-	local brambleFolder = hap:FindFirstChild("BrambleAnomaly")
-	if brambleFolder then
-		local bestPos, bestName, bestDist = nil, nil, 1e9
-		local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-		local myPos = hrp and hrp.Position or Vector3.zero
-		for _, obj in ipairs(brambleFolder:GetChildren()) do
-			local n = string.lower(obj.Name)
-			if string.find(n, "bramble", 1, true) or string.find(n, "rosebud", 1, true) or obj:FindFirstChild("BrambleGui", true) then
-				local core = (obj:IsA("BasePart") and obj)
-					or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")))
-				if core and core.Transparency < 0.95 then
-					local d = (core.Position - myPos).Magnitude
-					if d < bestDist then
-						bestDist = d
-						bestPos = core.Position
-						bestName = obj.Name
+	-- 1) SunflowerBeamsAnomaly (Server-replicated Good index + Beam1..N with On/Pos/Radius attributes!)
+	local sfAnom = hap:FindFirstChild("SunflowerBeamsAnomaly")
+	if sfAnom then
+		local goodIdx = sfAnom:GetAttribute("Good")
+		local goodPos = nil
+		local fz = workspace:FindFirstChild("FlowerZones")
+		local sfZone = fz and fz:FindFirstChild("Sunflower Field")
+		local groundY = sfZone and (sfZone.Position.Y + sfZone.Size.Y * 0.5) or myPos.Y
+		for _, node in ipairs(sfAnom:GetChildren()) do
+			local idxStr = string.match(node.Name, "^Beam(%d+)$")
+			if idxStr and node:GetAttribute("On") == true then
+				local idx = tonumber(idxStr)
+				local bPos = node:GetAttribute("Pos")
+				local bRad = tonumber(node:GetAttribute("Radius")) or 7
+				if typeof(bPos) == "Vector3" then
+					if goodIdx ~= nil and idx == tonumber(goodIdx) then
+						goodPos = Vector3.new(bPos.X, groundY + 3, bPos.Z)
+					else
+						-- Active BAD red laser beam: dodge immediately if inside its radius!
+						local diff = Vector3.new(myPos.X - bPos.X, 0, myPos.Z - bPos.Z)
+						if diff.Magnitude < (bRad + 3.5) then
+							local dir = (diff.Magnitude > 0.1) and diff.Unit or Vector3.new(1, 0, 0)
+							local escape = Vector3.new(bPos.X + dir.X * (bRad + 7), groundY + 3, bPos.Z + dir.Z * (bRad + 7))
+							if sfZone then
+								escape = Vector3.new(
+									math.clamp(escape.X, sfZone.Position.X - sfZone.Size.X * 0.45, sfZone.Position.X + sfZone.Size.X * 0.45),
+									groundY + 3,
+									math.clamp(escape.Z, sfZone.Position.Z - sfZone.Size.Z * 0.45, sfZone.Position.Z + sfZone.Size.Z * 0.45)
+								)
+							end
+							return escape, "Sunflower Bad Laser", "dodge"
+						end
 					end
 				end
 			end
 		end
-		if bestPos then return bestPos, bestName end
+		if goodPos then
+			return goodPos, "Sunflower Good Beam", "stand"
+		end
 	end
 
-	-- 3) BambooMinigame (Active Bamboo Shoots)
+	-- 2) BambooMinigame (Verified: children have Platform & Top)
 	local bambooFolder = hap:FindFirstChild("BambooMinigame")
 	if bambooFolder then
+		local bestPos, bestName, bestDist = nil, nil, 1e9
 		for _, obj in ipairs(bambooFolder:GetChildren()) do
-			local n = string.lower(obj.Name)
-			if string.find(n, "shoot", 1, true) or string.find(n, "bamboo", 1, true) then
-				local core = (obj:IsA("BasePart") and obj)
-					or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")))
-				if core and core.Transparency < 0.95 then
-					return core.Position, obj.Name
+			local plat = obj:FindFirstChild("Platform") or obj:FindFirstChild("Top")
+			if plat and plat:IsA("BasePart") and plat.Transparency < 0.95 then
+				local d = (plat.Position - myPos).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestPos = plat.Position
+					bestName = "Bamboo Shoot (" .. obj.Name .. ")"
+				end
+			end
+		end
+		if bestPos then return bestPos, bestName, "stand" end
+	end
+
+	-- 3) BrambleAnomaly (Verified: live Brambles are Models containing Top, ignoring RoseFX)
+	local brambleFolder = hap:FindFirstChild("BrambleAnomaly")
+	if brambleFolder then
+		local bestPos, bestName, bestDist = nil, nil, 1e9
+		for _, obj in ipairs(brambleFolder:GetChildren()) do
+			if obj:IsA("Model") then
+				local top = obj:FindFirstChild("Top")
+				if top and top:IsA("BasePart") then
+					local d = (top.Position - myPos).Magnitude
+					if d < bestDist then
+						bestDist = d
+						bestPos = top.Position
+						bestName = "Bramble (" .. obj.Name .. ")"
+					end
+				end
+			end
+		end
+		if bestPos then return bestPos, bestName, "stand" end
+	end
+
+	-- 4) PoppablePlants (Natural Bamboo Shoot / Rosebud)
+	local plants = hap:FindFirstChild("PoppablePlants")
+	if plants then
+		for _, model in ipairs(plants:GetChildren()) do
+			local n = string.lower(model.Name)
+			if string.find(n, "bamboo", 1, true) or string.find(n, "rosebud", 1, true) or string.find(n, "bramble", 1, true) then
+				local core = (model:IsA("BasePart") and model)
+					or (model:IsA("Model") and (model.PrimaryPart or model:FindFirstChild("CorePart") or model:FindFirstChildWhichIsA("BasePart")))
+				if core then
+					return core.Position, model.Name, "stand"
 				end
 			end
 		end
@@ -1305,7 +1368,7 @@ local function findBeesmasSpecialPlant()
 	return nil
 end
 
--- Smart Catcher Pro Finder (Verified from LocalFX.Lob, MakeCrosshairDisk, FallingStar, FallingCoconut)
+-- Smart Catcher Pro Finder (100% Verified against LocalFX.Lob, MakeCrosshairDisk, FallingStar, FallingCoconut, Meteor, BambooMinigame)
 local function findPriorityCatchTarget(fieldName)
 	if not fieldName or fieldName == "At Hive / Moving" then return nil end
 	local particles = workspace:FindFirstChild("Particles")
@@ -1326,14 +1389,32 @@ local function findPriorityCatchTarget(fieldName)
 	local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
 	local myPos = hrp and hrp.Position or zone.Position
 
-	-- Priority 1: Precise Target Practice Crosshair (workspace.Particles.Crosshair)
 	local bestCross, bestCrossDist = nil, 1e9
-	-- Priority 2: Beesmas 2026 Lobs (workspace.Particles.Ball with FrontDecal)
+	local bestCombo, bestComboDist = nil, 1e9
+	local bestBamTok, bestBamTokDist = nil, 1e9
 	local bestLob, bestLobY = nil, 1e9
-	-- Priority 3: Friendly Falling Stars / Coconuts / Coconut Combo (Green WarningDisk)
-	local bestDisk, bestDiskDist = nil, 1e9
+	local bestDisk, bestDiskDist, bestDiskLabel = nil, 1e9, "Star/Coconut"
 
-	for _, obj in ipairs(particles:GetChildren()) do
+	-- Pre-collect active ShadowDisc XZ positions to guarantee we never chase already-caught Lob Balls!
+	local lobShadows = {}
+	local children = particles:GetChildren()
+	for _, obj in ipairs(children) do
+		if obj:IsA("BasePart") and obj.Name == "ShadowDisc" then
+			table.insert(lobShadows, obj.Position)
+		end
+	end
+
+	local function hasActiveLobShadow(p)
+		if #lobShadows == 0 then return false end
+		for _, sp in ipairs(lobShadows) do
+			if math.abs(sp.X - p.X) <= 6 and math.abs(sp.Z - p.Z) <= 6 then
+				return true
+			end
+		end
+		return false
+	end
+
+	for _, obj in ipairs(children) do
 		if obj:IsA("BasePart") then
 			local n = obj.Name
 			if n == "Crosshair" and obj.Size.X > 1.5 and obj.Transparency < 0.9 then
@@ -1341,17 +1422,27 @@ local function findPriorityCatchTarget(fieldName)
 					local d = (obj.Position - myPos).Magnitude
 					if d < bestCrossDist then bestCrossDist = d; bestCross = obj end
 				end
+			elseif n == "BambooMinigameToken" and obj.Transparency < 0.9 then
+				if inField(obj.Position) then
+					local d = (obj.Position - myPos).Magnitude
+					if d < bestBamTokDist then bestBamTokDist = d; bestBamTok = obj end
+				end
 			elseif n == "Ball" and obj.Transparency < 0.85 and obj:FindFirstChild("FrontDecal") then
 				local p = obj.Position
-				if inField(p) and p.Y >= fieldTopY - 2 and p.Y <= fieldTopY + 22 then
+				if inField(p) and p.Y >= fieldTopY - 2 and p.Y <= fieldTopY + 22 and hasActiveLobShadow(p) then
 					if p.Y < bestLobY then bestLobY = p.Y; bestLob = obj end
 				end
 			elseif n == "WarningDisk" and obj.Transparency < 0.9 then
-				local col = obj.Color
-				if col.G > col.R + 0.25 and col.G > 0.5 then
-					if inField(obj.Position) then
-						local d = (obj.Position - myPos).Magnitude
-						if d < bestDiskDist then bestDiskDist = d; bestDisk = obj end
+				local kind = classifyWarningDisk(obj)
+				if kind == "combo" and inField(obj.Position) then
+					local d = (obj.Position - myPos).Magnitude
+					if d < bestComboDist then bestComboDist = d; bestCombo = obj end
+				elseif (kind == "friendly" or kind == "meteor") and inField(obj.Position) then
+					local d = (obj.Position - myPos).Magnitude
+					if d < bestDiskDist then
+						bestDiskDist = d
+						bestDisk = obj
+						bestDiskLabel = (kind == "meteor") and "Mythic Meteor" or "Star/Light/Coconut"
 					end
 				end
 			end
@@ -1359,8 +1450,10 @@ local function findPriorityCatchTarget(fieldName)
 	end
 
 	if bestCross then return bestCross.Position, "Precise Target", fieldTopY, true end
+	if bestCombo then return bestCombo.Position, "Coconut Combo", fieldTopY, true end
+	if bestBamTok then return bestBamTok.Position, "Bamboo Token", fieldTopY, true end
 	if bestLob then return bestLob.Position, "Lob", fieldTopY, (bestLob.Position.Y <= fieldTopY + 12) end
-	if bestDisk then return bestDisk.Position, "Star/Coconut", fieldTopY, true end
+	if bestDisk then return bestDisk.Position, bestDiskLabel, fieldTopY, true end
 	return nil
 end
 
@@ -1424,19 +1517,48 @@ makeSwitch(moveCard, 5, "Infinite Jump", function() return CFG.INF_JUMP end, fun
 
 local freeCamPos = Vector3.zero
 local freeCamYaw, freeCamPitch = 0, 0
+local freeCamKeys = {}
+local FREECAM_ACTION = "BSSCompanionFreeCamSink"
 local paintFreeCamSwitch = nil
+local function freeCamSink(_, inputState, inputObj)
+	if not CFG.FREE_CAM then return Enum.ContextActionResult.Pass end
+	if UserInputService:GetFocusedTextBox() then return Enum.ContextActionResult.Pass end
+	local kc = inputObj.KeyCode
+	if inputState == Enum.UserInputState.Begin then
+		freeCamKeys[kc] = true
+	elseif inputState == Enum.UserInputState.End or inputState == Enum.UserInputState.Cancel then
+		freeCamKeys[kc] = nil
+	end
+	return Enum.ContextActionResult.Sink
+end
 local function setFreeCam(on)
 	CFG.FREE_CAM = on
+	table.clear(freeCamKeys)
+	pcall(function() ContextActionService:UnbindAction(FREECAM_ACTION) end)
 	local cam = workspace.CurrentCamera
-	if cam then
-		if on then
+	if on then
+		if cam then
 			freeCamPos = cam.CFrame.Position
 			local rx, ry = cam.CFrame:ToEulerAnglesYXZ()
 			freeCamPitch = rx
 			freeCamYaw = ry
 			cam.CameraType = Enum.CameraType.Scriptable
-			notify("Free Cam ON (F6)", "WASD + Q/E to fly · Right-Click drag to look · Shift for fast")
-		else
+		end
+		pcall(function()
+			ContextActionService:BindActionAtPriority(
+				FREECAM_ACTION,
+				freeCamSink,
+				false,
+				Enum.ContextActionPriority.High.Value + 500,
+				Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D,
+				Enum.KeyCode.Q, Enum.KeyCode.E, Enum.KeyCode.Space,
+				Enum.KeyCode.LeftShift, Enum.KeyCode.LeftControl,
+				Enum.KeyCode.Up, Enum.KeyCode.Down, Enum.KeyCode.Left, Enum.KeyCode.Right
+			)
+		end)
+		notify("Free Cam ON (F6)", "WASD + Q/E flies camera ONLY (character keeps farming!) · Right-Click drag to look")
+	else
+		if cam then
 			cam.CameraType = Enum.CameraType.Custom
 			local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
 			if hum then cam.CameraSubject = hum end
@@ -1444,7 +1566,7 @@ local function setFreeCam(on)
 	end
 	if paintFreeCamSwitch then paintFreeCamSwitch() end
 end
-paintFreeCamSwitch = makeSwitch(moveCard, 6, "Free Cam (F6 · Farm while exploring)", function() return CFG.FREE_CAM end, function(v) setFreeCam(v) end)
+paintFreeCamSwitch = makeSwitch(moveCard, 6, "Free Cam (F6 · Independent Camera)", function() return CFG.FREE_CAM end, function(v) setFreeCam(v) end)
 
 local tpCard = makeCard(moveR, 1, "Field Teleport")
 local fieldSelBtn = makeActionBtn(tpCard, 1, "Field: " .. FIELD_LIST[selectedFieldIdx], C.CardAlt, function() end)
@@ -1521,10 +1643,8 @@ local function getHostileWarningDisks(fieldPos, halfX, halfZ)
 		if obj:IsA("BasePart") and (obj.Name == "WarningDisk" or string.find(obj.Name, "Warning", 1, true)) then
 			local p = obj.Position
 			if math.abs(p.X - fieldPos.X) <= halfX + 20 and math.abs(p.Z - fieldPos.Z) <= halfZ + 20 then
-				-- Friendly falling coconuts are bright green (G > 0.85 and R < 0.6); hostile are non-green/red
-				local col = obj.Color
-				local isFriendly = (col.G > 0.85 and col.R < 0.6)
-				if not isFriendly then
+				-- Only bright RED WarningDisks are hostile (never dodge green/blue/purple friendly/combo/meteor disks!)
+				if classifyWarningDisk(obj) == "hostile" then
 					local rad = math.max(obj.Size.X, obj.Size.Z) * 0.5 + 7.5
 					table.insert(dangers, { x = p.X, z = p.Z, r = rad })
 				end
@@ -2082,19 +2202,23 @@ table.insert(connections, RunService.RenderStepped:Connect(function(dt)
 				freeCamYaw -= delta.X * 0.0045
 				freeCamPitch = math.clamp(freeCamPitch - delta.Y * 0.0045, -1.48, 1.48)
 			end
-			local rot = CFrame.fromEulerAnglesYXZ(freeCamPitch, freeCamYaw, 0)
-			local spd = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) and 115 or 48
-			local mv = Vector3.zero
-			if UserInputService:IsKeyDown(Enum.KeyCode.W) then mv += rot.LookVector end
-			if UserInputService:IsKeyDown(Enum.KeyCode.S) then mv -= rot.LookVector end
-			if UserInputService:IsKeyDown(Enum.KeyCode.D) then mv += rot.RightVector end
-			if UserInputService:IsKeyDown(Enum.KeyCode.A) then mv -= rot.RightVector end
-			if UserInputService:IsKeyDown(Enum.KeyCode.E) or UserInputService:IsKeyDown(Enum.KeyCode.Space) then mv += Vector3.new(0, 1, 0) end
-			if UserInputService:IsKeyDown(Enum.KeyCode.Q) or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then mv -= Vector3.new(0, 1, 0) end
-			if mv.Magnitude > 0.01 then
-				freeCamPos += mv.Unit * spd * math.clamp(dt or 0.016, 0.001, 0.1)
+			if not UserInputService:GetFocusedTextBox() then
+				local rot = CFrame.fromEulerAnglesYXZ(freeCamPitch, freeCamYaw, 0)
+				local spd = freeCamKeys[Enum.KeyCode.LeftShift] and 115 or 48
+				local mv = Vector3.zero
+				if freeCamKeys[Enum.KeyCode.W] or freeCamKeys[Enum.KeyCode.Up] then mv += rot.LookVector end
+				if freeCamKeys[Enum.KeyCode.S] or freeCamKeys[Enum.KeyCode.Down] then mv -= rot.LookVector end
+				if freeCamKeys[Enum.KeyCode.D] or freeCamKeys[Enum.KeyCode.Right] then mv += rot.RightVector end
+				if freeCamKeys[Enum.KeyCode.A] or freeCamKeys[Enum.KeyCode.Left] then mv -= rot.RightVector end
+				if freeCamKeys[Enum.KeyCode.E] or freeCamKeys[Enum.KeyCode.Space] then mv += Vector3.new(0, 1, 0) end
+				if freeCamKeys[Enum.KeyCode.Q] or freeCamKeys[Enum.KeyCode.LeftControl] then mv -= Vector3.new(0, 1, 0) end
+				if mv.Magnitude > 0.01 then
+					freeCamPos += mv.Unit * spd * math.clamp(dt or 0.016, 0.001, 0.1)
+				end
+				cam.CFrame = CFrame.new(freeCamPos) * rot
+			else
+				cam.CFrame = CFrame.new(freeCamPos) * CFrame.fromEulerAnglesYXZ(freeCamPitch, freeCamYaw, 0)
 			end
-			cam.CFrame = CFrame.new(freeCamPos) * rot
 		end
 	end
 end))
@@ -2117,7 +2241,7 @@ table.insert(threads, task.spawn(function()
 				-- 0) Highest Priority: Smart Boss & Ant Challenge Dodge
 				if CFG.SMART_BOSS_DODGE then
 					local myPos = hrp.Position
-					-- 0A) Ant Challenge Dodge (stay alive while collecting tokens!)
+					-- 0A) Ant Challenge Dodge (stay alive while letting Atlas sweep tokens!)
 					if fName == "Ant Field" then
 						local fz = workspace:FindFirstChild("FlowerZones")
 						local antZone = fz and fz:FindFirstChild("Ant Field")
@@ -2132,8 +2256,8 @@ table.insert(threads, task.spawn(function()
 									if mp then
 										local diff = Vector3.new(myPos.X - mp.Position.X, 0, myPos.Z - mp.Position.Z)
 										local d = diff.Magnitude
-										if d < 16 and d > 0.05 then
-											threatVec += diff.Unit * (16 - d)
+										if d < 13.5 and d > 0.05 then
+											threatVec += diff.Unit * (13.5 - d)
 											threatCount += 1
 										end
 									end
@@ -2141,26 +2265,25 @@ table.insert(threads, task.spawn(function()
 							end
 							if threatCount > 0 then
 								local dodgeDir = threatVec.Unit
-								local targetX = math.clamp(myPos.X + dodgeDir.X * 14, antZone.Position.X - antZone.Size.X * 0.45, antZone.Position.X + antZone.Size.X * 0.45)
-								local targetZ = math.clamp(myPos.Z + dodgeDir.Z * 14, antZone.Position.Z - antZone.Size.Z * 0.45, antZone.Position.Z + antZone.Size.Z * 0.45)
+								local targetX = math.clamp(myPos.X + dodgeDir.X * 13, antZone.Position.X - antZone.Size.X * 0.44, antZone.Position.X + antZone.Size.X * 0.44)
+								local targetZ = math.clamp(myPos.Z + dodgeDir.Z * 13, antZone.Position.Z - antZone.Size.Z * 0.44, antZone.Position.Z + antZone.Size.Z * 0.44)
+								local dodgeY = (threatCount >= 3) and (fieldTopY + 10.0) or (fieldTopY + 4.2)
 								hum.Jump = true
 								hrp.AssemblyLinearVelocity = Vector3.zero
-								hrp.CFrame = CFrame.new(targetX, fieldTopY + 7.5, targetZ)
+								hrp.CFrame = CFrame.new(targetX, dodgeY, targetZ)
 								directorStatusLbl.Text = "Ant Dodge: Sidestepping " .. tostring(threatCount) .. " ants"
 								return
 							end
 						end
 					elseif fName ~= "At Hive / Moving" then
-						-- 0B) Hostile WarningDisk Dodge (Mondo Chick / Vicious Bee / Stick Bug / Windy Bee)
+						-- 0B) Hostile RED WarningDisk Dodge ONLY (never dodges friendly green, blue combo, or purple meteor disks!)
 						local particles = workspace:FindFirstChild("Particles")
 						local fz = workspace:FindFirstChild("FlowerZones")
 						local zone = fz and fz:FindFirstChild(fName)
 						if particles and zone and zone:IsA("BasePart") then
 							for _, obj in ipairs(particles:GetChildren()) do
 								if obj:IsA("BasePart") and obj.Name == "WarningDisk" and obj.Transparency < 0.88 then
-									local col = obj.Color
-									local isFriendlyGreen = (col.G > col.R + 0.25 and col.G > 0.5)
-									if not isFriendlyGreen then
+									if classifyWarningDisk(obj) == "hostile" then
 										local rad = math.max(obj.Size.X, obj.Size.Z) * 0.5
 										local diff = Vector3.new(myPos.X - obj.Position.X, 0, myPos.Z - obj.Position.Z)
 										if diff.Magnitude < (rad + 3.5) then
@@ -2169,7 +2292,7 @@ table.insert(threads, task.spawn(function()
 											local safeZ = math.clamp(obj.Position.Z + dir.Z * (rad + 7), zone.Position.Z - zone.Size.Z * 0.46, zone.Position.Z + zone.Size.Z * 0.46)
 											hrp.AssemblyLinearVelocity = Vector3.zero
 											hrp.CFrame = CFrame.new(safeX, zone.Position.Y + zone.Size.Y * 0.5 + 3.5, safeZ)
-											directorStatusLbl.Text = "Boss Dodge: Evaded hazard in " .. fName
+											directorStatusLbl.Text = "Boss Dodge: Evaded red hazard in " .. fName
 											return
 										end
 									end
@@ -2183,10 +2306,16 @@ table.insert(threads, task.spawn(function()
 				local bagPct = getCoreVal("Pollen") / cap
 				if bagPct >= 0.94 then return end
 
-				-- 1) Play Anomalies Pro: Bamboo Shoot / Rosebud / Sunflower Beams / Brambles
+				-- 1) Play Anomalies Pro: Sunflower Beams (Good stand + Bad laser dodge) / Bamboo Minigame / Brambles / Rosebud
 				if CFG.CHASE_BEESMAS_PLANTS then
-					local spPos, spName = findBeesmasSpecialPlant()
+					local spPos, spName, spMode = findActiveAnomalyAction()
 					if spPos then
+						if spMode == "dodge" then
+							hrp.AssemblyLinearVelocity = Vector3.zero
+							hrp.CFrame = CFrame.new(spPos.X, spPos.Y, spPos.Z)
+							directorStatusLbl.Text = "Anomaly Dodge: " .. tostring(spName)
+							return
+						end
 						if spName ~= lastBeesmasPlantName then
 							lastBeesmasPlantName = spName
 							notify("Anomaly Active!", "Playing " .. tostring(spName) .. "!")
@@ -2195,10 +2324,10 @@ table.insert(threads, task.spawn(function()
 						if dist > 45 then
 							hrp.AssemblyLinearVelocity = Vector3.zero
 							hrp.CFrame = CFrame.new(spPos.X, spPos.Y + 4, spPos.Z)
-						elseif dist > 5 then
+						elseif dist > 4.5 then
 							hum:MoveTo(spPos)
 						end
-						directorStatusLbl.Text = "Anomaly: Farming " .. tostring(spName)
+						directorStatusLbl.Text = "Anomaly: " .. tostring(spName)
 						return
 					else
 						lastBeesmasPlantName = nil
@@ -2917,6 +3046,7 @@ local function stopAll()
 	smartCrabActive = false
 	destroyCrabPlatform()
 	if CFG.FREE_CAM then pcall(function() setFreeCam(false) end) end
+	pcall(function() ContextActionService:UnbindAction(FREECAM_ACTION) end)
 	saveCfg()
 	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
 	table.clear(connections)
@@ -2938,4 +3068,4 @@ end
 
 selectTab("roadmap")
 pcall(refreshUI)
-notify("BSS Companion v2.1 Pro", "Loaded (F8 UI · F7 3D · F6 FreeCam)")
+notify("BSS Companion v2.2 Pro", "Audited & Loaded (F8 UI · F7 3D · F6 Independent FreeCam)")

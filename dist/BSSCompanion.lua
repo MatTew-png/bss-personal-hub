@@ -179,7 +179,9 @@ local CFG = {
 	SMART_MASK = true,
 	SMART_TOOL = true,
 	PETAL_CATCHER = false,
+	SMART_CATCHER = true,
 	CHASE_BEESMAS_PLANTS = true,
+	SMART_BOSS_DODGE = true,
 	AUTO_STICKER_INBOX = true,
 	AUTO_TURNIN_QUESTS = true,
 	-- Movement
@@ -188,6 +190,7 @@ local CFG = {
 	JUMP_ON = false,
 	JUMP_POWER = 75,
 	INF_JUMP = false,
+	FREE_CAM = false,
 }
 
 local CFG_FILE = "bss_companion_v2_" .. tostring(LocalPlayer.UserId) .. ".json"
@@ -212,6 +215,7 @@ pcall(function()
 	end
 end)
 CFG.DISABLE_3D = false -- always start visible on boot
+CFG.FREE_CAM = false -- always start normal camera on boot
 
 -- =========================================================
 -- DATA HELPERS
@@ -1231,27 +1235,132 @@ makeLabel(badgeCard, 5, "Safe: Never deletes Beequips or spends Boost codes/Tick
 local directorCard = makeCard(shopR, 2, "Smart Auto-Director (Brain Upgrade)")
 makeSwitch(directorCard, 1, "Smart Auto-Mask (Blue/Red/White field)", function() return CFG.SMART_MASK end, function(v) CFG.SMART_MASK = v end)
 makeSwitch(directorCard, 2, "Smart Auto-Tool (Restore best tool)", function() return CFG.SMART_TOOL end, function(v) CFG.SMART_TOOL = v end)
-makeSwitch(directorCard, 3, "Auto-Chase Bamboo/Rosebud/Sunflower", function() return CFG.CHASE_BEESMAS_PLANTS end, function(v) CFG.CHASE_BEESMAS_PLANTS = v end)
-makeSwitch(directorCard, 4, "Auto-Catch Bloom Petals (100% catch)", function() return CFG.PETAL_CATCHER end, function(v) CFG.PETAL_CATCHER = v end)
-makeSwitch(directorCard, 5, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
-makeSwitch(directorCard, 6, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
-local directorStatusLbl = makeLabel(directorCard, 7, "Director: Active (Mask + Tool + Beesmas Plants + Inbox + Quest)", C.GreenHi, 11)
+makeSwitch(directorCard, 3, "Play Anomalies (Bamboo/Sunflower/Brambles)", function() return CFG.CHASE_BEESMAS_PLANTS end, function(v) CFG.CHASE_BEESMAS_PLANTS = v end)
+makeSwitch(directorCard, 4, "Smart Catcher (Lobs/Stars/Coconuts/Precise)", function() return CFG.SMART_CATCHER end, function(v) CFG.SMART_CATCHER = v end)
+makeSwitch(directorCard, 5, "Smart Boss & Ant Challenge Dodge", function() return CFG.SMART_BOSS_DODGE end, function(v) CFG.SMART_BOSS_DODGE = v end)
+makeSwitch(directorCard, 6, "Auto-Catch Bloom Petals (100% catch)", function() return CFG.PETAL_CATCHER end, function(v) CFG.PETAL_CATCHER = v end)
+makeSwitch(directorCard, 7, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
+makeSwitch(directorCard, 8, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
+local directorStatusLbl = makeLabel(directorCard, 9, "Director Pro: Mask + Tool + Anomalies + Catcher + Boss Dodge", C.GreenHi, 11)
 
--- Beesmas 2026 Special Plant Finder (Bamboo Shoot / Rosebud inside workspace.Happenings.PoppablePlants)
+-- Beesmas 2026 Anomaly & Special Plant Finder (Bamboo Shoot / Rosebud / Sunflower / Brambles)
 local function findBeesmasSpecialPlant()
 	local hap = workspace:FindFirstChild("Happenings")
-	local plants = hap and hap:FindFirstChild("PoppablePlants")
-	if not plants then return nil end
-	for _, model in ipairs(plants:GetChildren()) do
-		local n = string.lower(model.Name)
-		if string.find(n, "bamboo", 1, true) or string.find(n, "rosebud", 1, true) or string.find(n, "sunflower", 1, true) then
-			local core = (model:IsA("BasePart") and model)
-				or (model:IsA("Model") and (model.PrimaryPart or model:FindFirstChild("CorePart") or model:FindFirstChildWhichIsA("BasePart")))
-			if core then
-				return core.Position, model.Name
+	if not hap then return nil end
+
+	-- 1) PoppablePlants (Bamboo Shoot, Rosebud, Sunflower Beams)
+	local plants = hap:FindFirstChild("PoppablePlants")
+	if plants then
+		for _, model in ipairs(plants:GetChildren()) do
+			local n = string.lower(model.Name)
+			if string.find(n, "bamboo", 1, true) or string.find(n, "rosebud", 1, true) or string.find(n, "sunflower", 1, true) or string.find(n, "bramble", 1, true) then
+				local core = (model:IsA("BasePart") and model)
+					or (model:IsA("Model") and (model.PrimaryPart or model:FindFirstChild("CorePart") or model:FindFirstChildWhichIsA("BasePart")))
+				if core then
+					return core.Position, model.Name
+				end
 			end
 		end
 	end
+
+	-- 2) BrambleAnomaly (Brambles & Rosebud in Rose Field)
+	local brambleFolder = hap:FindFirstChild("BrambleAnomaly")
+	if brambleFolder then
+		local bestPos, bestName, bestDist = nil, nil, 1e9
+		local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+		local myPos = hrp and hrp.Position or Vector3.zero
+		for _, obj in ipairs(brambleFolder:GetChildren()) do
+			local n = string.lower(obj.Name)
+			if string.find(n, "bramble", 1, true) or string.find(n, "rosebud", 1, true) or obj:FindFirstChild("BrambleGui", true) then
+				local core = (obj:IsA("BasePart") and obj)
+					or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")))
+				if core and core.Transparency < 0.95 then
+					local d = (core.Position - myPos).Magnitude
+					if d < bestDist then
+						bestDist = d
+						bestPos = core.Position
+						bestName = obj.Name
+					end
+				end
+			end
+		end
+		if bestPos then return bestPos, bestName end
+	end
+
+	-- 3) BambooMinigame (Active Bamboo Shoots)
+	local bambooFolder = hap:FindFirstChild("BambooMinigame")
+	if bambooFolder then
+		for _, obj in ipairs(bambooFolder:GetChildren()) do
+			local n = string.lower(obj.Name)
+			if string.find(n, "shoot", 1, true) or string.find(n, "bamboo", 1, true) then
+				local core = (obj:IsA("BasePart") and obj)
+					or (obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")))
+				if core and core.Transparency < 0.95 then
+					return core.Position, obj.Name
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+-- Smart Catcher Pro Finder (Verified from LocalFX.Lob, MakeCrosshairDisk, FallingStar, FallingCoconut)
+local function findPriorityCatchTarget(fieldName)
+	if not fieldName or fieldName == "At Hive / Moving" then return nil end
+	local particles = workspace:FindFirstChild("Particles")
+	if not particles then return nil end
+	local fz = workspace:FindFirstChild("FlowerZones")
+	local zone = fz and fz:FindFirstChild(fieldName)
+	if not zone or not zone:IsA("BasePart") then return nil end
+
+	local fieldTopY = zone.Position.Y + zone.Size.Y * 0.5
+	local halfX = zone.Size.X * 0.5 + 8
+	local halfZ = zone.Size.Z * 0.5 + 8
+
+	local function inField(p)
+		local rel = zone.CFrame:PointToObjectSpace(p)
+		return math.abs(rel.X) <= halfX and math.abs(rel.Z) <= halfZ
+	end
+
+	local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+	local myPos = hrp and hrp.Position or zone.Position
+
+	-- Priority 1: Precise Target Practice Crosshair (workspace.Particles.Crosshair)
+	local bestCross, bestCrossDist = nil, 1e9
+	-- Priority 2: Beesmas 2026 Lobs (workspace.Particles.Ball with FrontDecal)
+	local bestLob, bestLobY = nil, 1e9
+	-- Priority 3: Friendly Falling Stars / Coconuts / Coconut Combo (Green WarningDisk)
+	local bestDisk, bestDiskDist = nil, 1e9
+
+	for _, obj in ipairs(particles:GetChildren()) do
+		if obj:IsA("BasePart") then
+			local n = obj.Name
+			if n == "Crosshair" and obj.Size.X > 1.5 and obj.Transparency < 0.9 then
+				if inField(obj.Position) then
+					local d = (obj.Position - myPos).Magnitude
+					if d < bestCrossDist then bestCrossDist = d; bestCross = obj end
+				end
+			elseif n == "Ball" and obj.Transparency < 0.85 and obj:FindFirstChild("FrontDecal") then
+				local p = obj.Position
+				if inField(p) and p.Y >= fieldTopY - 2 and p.Y <= fieldTopY + 22 then
+					if p.Y < bestLobY then bestLobY = p.Y; bestLob = obj end
+				end
+			elseif n == "WarningDisk" and obj.Transparency < 0.9 then
+				local col = obj.Color
+				if col.G > col.R + 0.25 and col.G > 0.5 then
+					if inField(obj.Position) then
+						local d = (obj.Position - myPos).Magnitude
+						if d < bestDiskDist then bestDiskDist = d; bestDisk = obj end
+					end
+				end
+			end
+		end
+	end
+
+	if bestCross then return bestCross.Position, "Precise Target", fieldTopY, true end
+	if bestLob then return bestLob.Position, "Lob", fieldTopY, (bestLob.Position.Y <= fieldTopY + 12) end
+	if bestDisk then return bestDisk.Position, "Star/Coconut", fieldTopY, true end
 	return nil
 end
 
@@ -1306,12 +1415,36 @@ makeStepper(perfCard, 3, "FPS Cap", " fps", 10, 120, 5, function() return CFG.FP
 end)
 
 -- ---------- TAB 5: MOVEMENT & SERVER ----------
-local moveCard = makeCard(moveL, 1, "Movement")
+local moveCard = makeCard(moveL, 1, "Movement & Camera")
 makeSwitch(moveCard, 1, "Custom WalkSpeed", function() return CFG.SPEED_ON end, function(v) CFG.SPEED_ON = v end)
 makeStepper(moveCard, 2, "WalkSpeed", "", 16, 100, 4, function() return CFG.WALK_SPEED end, function(v) CFG.WALK_SPEED = v end)
 makeSwitch(moveCard, 3, "Custom JumpPower", function() return CFG.JUMP_ON end, function(v) CFG.JUMP_ON = v end)
 makeStepper(moveCard, 4, "JumpPower", "", 50, 140, 5, function() return CFG.JUMP_POWER end, function(v) CFG.JUMP_POWER = v end)
 makeSwitch(moveCard, 5, "Infinite Jump", function() return CFG.INF_JUMP end, function(v) CFG.INF_JUMP = v end)
+
+local freeCamPos = Vector3.zero
+local freeCamYaw, freeCamPitch = 0, 0
+local paintFreeCamSwitch = nil
+local function setFreeCam(on)
+	CFG.FREE_CAM = on
+	local cam = workspace.CurrentCamera
+	if cam then
+		if on then
+			freeCamPos = cam.CFrame.Position
+			local rx, ry = cam.CFrame:ToEulerAnglesYXZ()
+			freeCamPitch = rx
+			freeCamYaw = ry
+			cam.CameraType = Enum.CameraType.Scriptable
+			notify("Free Cam ON (F6)", "WASD + Q/E to fly · Right-Click drag to look · Shift for fast")
+		else
+			cam.CameraType = Enum.CameraType.Custom
+			local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+			if hum then cam.CameraSubject = hum end
+		end
+	end
+	if paintFreeCamSwitch then paintFreeCamSwitch() end
+end
+paintFreeCamSwitch = makeSwitch(moveCard, 6, "Free Cam (F6 · Farm while exploring)", function() return CFG.FREE_CAM end, function(v) setFreeCam(v) end)
 
 local tpCard = makeCard(moveR, 1, "Field Teleport")
 local fieldSelBtn = makeActionBtn(tpCard, 1, "Field: " .. FIELD_LIST[selectedFieldIdx], C.CardAlt, function() end)
@@ -1904,6 +2037,8 @@ table.insert(connections, UserInputService.InputBegan:Connect(function(input, gp
 		end
 	elseif input.KeyCode == Enum.KeyCode.F7 then
 		apply3DState(not CFG.DISABLE_3D)
+	elseif input.KeyCode == Enum.KeyCode.F6 then
+		setFreeCam(not CFG.FREE_CAM)
 	end
 end))
 
@@ -1923,7 +2058,7 @@ table.insert(connections, LocalPlayer.Idled:Connect(function()
 	end
 end))
 
-table.insert(connections, RunService.RenderStepped:Connect(function()
+table.insert(connections, RunService.RenderStepped:Connect(function(dt)
 	fpsFrames += 1
 	local now = os.clock()
 	if (now - fpsT0) >= 0.8 then
@@ -1938,29 +2073,123 @@ table.insert(connections, RunService.RenderStepped:Connect(function()
 			if CFG.JUMP_ON then hum.JumpPower = CFG.JUMP_POWER end
 		end
 	end
+	if CFG.FREE_CAM then
+		local cam = workspace.CurrentCamera
+		if cam then
+			cam.CameraType = Enum.CameraType.Scriptable
+			if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+				local delta = UserInputService:GetMouseDelta()
+				freeCamYaw -= delta.X * 0.0045
+				freeCamPitch = math.clamp(freeCamPitch - delta.Y * 0.0045, -1.48, 1.48)
+			end
+			local rot = CFrame.fromEulerAnglesYXZ(freeCamPitch, freeCamYaw, 0)
+			local spd = UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) and 115 or 48
+			local mv = Vector3.zero
+			if UserInputService:IsKeyDown(Enum.KeyCode.W) then mv += rot.LookVector end
+			if UserInputService:IsKeyDown(Enum.KeyCode.S) then mv -= rot.LookVector end
+			if UserInputService:IsKeyDown(Enum.KeyCode.D) then mv += rot.RightVector end
+			if UserInputService:IsKeyDown(Enum.KeyCode.A) then mv -= rot.RightVector end
+			if UserInputService:IsKeyDown(Enum.KeyCode.E) or UserInputService:IsKeyDown(Enum.KeyCode.Space) then mv += Vector3.new(0, 1, 0) end
+			if UserInputService:IsKeyDown(Enum.KeyCode.Q) or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then mv -= Vector3.new(0, 1, 0) end
+			if mv.Magnitude > 0.01 then
+				freeCamPos += mv.Unit * spd * math.clamp(dt or 0.016, 0.001, 0.1)
+			end
+			cam.CFrame = CFrame.new(freeCamPos) * rot
+		end
+	end
 end))
 
--- Fast Auto-Catch Bloom Petals + Auto-Chase Bamboo Shoot / Rosebud loop
+-- Fast Pro Loop: Smart Boss & Ant Dodge -> Play Anomalies -> Smart Catcher (Lobs/Stars/Coconuts/Precise) -> Bloom Petals
 local petalCatchCount = 0
+local proCatchCount = 0
 local lastBeesmasPlantName = nil
 table.insert(threads, task.spawn(function()
 	while running do
 		if not smartCrabActive then
 			pcall(function()
-				local cap = math.max(1, getCoreVal("Capacity"))
-				local bagPct = getCoreVal("Pollen") / cap
 				local char = LocalPlayer.Character
 				local hrp = char and char:FindFirstChild("HumanoidRootPart")
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
-				if not hrp or not hum or hum.Health <= 0 or bagPct >= 0.94 then return end
+				if not hrp or not hum or hum.Health <= 0 then return end
 
-				-- 1) Priority: Auto-Chase Beesmas 2026 Bamboo Shoot / Rosebud (free Blue/Red Extracts!)
+				local fName = getCurrentField()
+
+				-- 0) Highest Priority: Smart Boss & Ant Challenge Dodge
+				if CFG.SMART_BOSS_DODGE then
+					local myPos = hrp.Position
+					-- 0A) Ant Challenge Dodge (stay alive while collecting tokens!)
+					if fName == "Ant Field" then
+						local fz = workspace:FindFirstChild("FlowerZones")
+						local antZone = fz and fz:FindFirstChild("Ant Field")
+						local monsters = workspace:FindFirstChild("Monsters")
+						if antZone and monsters then
+							local fieldTopY = antZone.Position.Y + antZone.Size.Y * 0.5
+							local threatVec = Vector3.zero
+							local threatCount = 0
+							for _, m in ipairs(monsters:GetChildren()) do
+								if string.find(string.lower(m.Name), "ant", 1, true) then
+									local mp = m:IsA("Model") and (m.PrimaryPart or m:FindFirstChild("HumanoidRootPart") or m:FindFirstChildWhichIsA("BasePart")) or (m:IsA("BasePart") and m)
+									if mp then
+										local diff = Vector3.new(myPos.X - mp.Position.X, 0, myPos.Z - mp.Position.Z)
+										local d = diff.Magnitude
+										if d < 16 and d > 0.05 then
+											threatVec += diff.Unit * (16 - d)
+											threatCount += 1
+										end
+									end
+								end
+							end
+							if threatCount > 0 then
+								local dodgeDir = threatVec.Unit
+								local targetX = math.clamp(myPos.X + dodgeDir.X * 14, antZone.Position.X - antZone.Size.X * 0.45, antZone.Position.X + antZone.Size.X * 0.45)
+								local targetZ = math.clamp(myPos.Z + dodgeDir.Z * 14, antZone.Position.Z - antZone.Size.Z * 0.45, antZone.Position.Z + antZone.Size.Z * 0.45)
+								hum.Jump = true
+								hrp.AssemblyLinearVelocity = Vector3.zero
+								hrp.CFrame = CFrame.new(targetX, fieldTopY + 7.5, targetZ)
+								directorStatusLbl.Text = "Ant Dodge: Sidestepping " .. tostring(threatCount) .. " ants"
+								return
+							end
+						end
+					elseif fName ~= "At Hive / Moving" then
+						-- 0B) Hostile WarningDisk Dodge (Mondo Chick / Vicious Bee / Stick Bug / Windy Bee)
+						local particles = workspace:FindFirstChild("Particles")
+						local fz = workspace:FindFirstChild("FlowerZones")
+						local zone = fz and fz:FindFirstChild(fName)
+						if particles and zone and zone:IsA("BasePart") then
+							for _, obj in ipairs(particles:GetChildren()) do
+								if obj:IsA("BasePart") and obj.Name == "WarningDisk" and obj.Transparency < 0.88 then
+									local col = obj.Color
+									local isFriendlyGreen = (col.G > col.R + 0.25 and col.G > 0.5)
+									if not isFriendlyGreen then
+										local rad = math.max(obj.Size.X, obj.Size.Z) * 0.5
+										local diff = Vector3.new(myPos.X - obj.Position.X, 0, myPos.Z - obj.Position.Z)
+										if diff.Magnitude < (rad + 3.5) then
+											local dir = (diff.Magnitude > 0.1) and diff.Unit or Vector3.new(1, 0, 0)
+											local safeX = math.clamp(obj.Position.X + dir.X * (rad + 7), zone.Position.X - zone.Size.X * 0.46, zone.Position.X + zone.Size.X * 0.46)
+											local safeZ = math.clamp(obj.Position.Z + dir.Z * (rad + 7), zone.Position.Z - zone.Size.Z * 0.46, zone.Position.Z + zone.Size.Z * 0.46)
+											hrp.AssemblyLinearVelocity = Vector3.zero
+											hrp.CFrame = CFrame.new(safeX, zone.Position.Y + zone.Size.Y * 0.5 + 3.5, safeZ)
+											directorStatusLbl.Text = "Boss Dodge: Evaded hazard in " .. fName
+											return
+										end
+									end
+								end
+							end
+						end
+					end
+				end
+
+				local cap = math.max(1, getCoreVal("Capacity"))
+				local bagPct = getCoreVal("Pollen") / cap
+				if bagPct >= 0.94 then return end
+
+				-- 1) Play Anomalies Pro: Bamboo Shoot / Rosebud / Sunflower Beams / Brambles
 				if CFG.CHASE_BEESMAS_PLANTS then
 					local spPos, spName = findBeesmasSpecialPlant()
 					if spPos then
 						if spName ~= lastBeesmasPlantName then
 							lastBeesmasPlantName = spName
-							notify("Beesmas Plant!", "Chasing " .. tostring(spName) .. " for free Extracts!")
+							notify("Anomaly Active!", "Playing " .. tostring(spName) .. "!")
 						end
 						local dist = (spPos - hrp.Position).Magnitude
 						if dist > 45 then
@@ -1969,16 +2198,34 @@ table.insert(threads, task.spawn(function()
 						elseif dist > 5 then
 							hum:MoveTo(spPos)
 						end
-						directorStatusLbl.Text = "Beesmas Plant: Farming " .. tostring(spName)
+						directorStatusLbl.Text = "Anomaly: Farming " .. tostring(spName)
 						return
 					else
 						lastBeesmasPlantName = nil
 					end
 				end
 
-				-- 2) Optional: Auto-Catch Falling Bloom Petals
+				-- 2) Smart Catcher Pro: Precise Crosshair / Beesmas Lobs / Falling Stars & Coconuts
+				if CFG.SMART_CATCHER then
+					local cPos, cType, fieldTopY, instantSnap = findPriorityCatchTarget(fName)
+					if cPos then
+						local distXZ = math.sqrt((cPos.X - hrp.Position.X) ^ 2 + (cPos.Z - hrp.Position.Z) ^ 2)
+						if distXZ > 3.5 then
+							if instantSnap then
+								hrp.AssemblyLinearVelocity = Vector3.zero
+								hrp.CFrame = CFrame.new(cPos.X, fieldTopY + 3.0, cPos.Z)
+								proCatchCount += 1
+								directorStatusLbl.Text = string.format("Smart Catcher: %s (#%d)", cType, proCatchCount)
+							else
+								hum:MoveTo(Vector3.new(cPos.X, fieldTopY + 2, cPos.Z))
+							end
+						end
+						return
+					end
+				end
+
+				-- 3) Optional: Auto-Catch Falling Bloom Petals
 				if CFG.PETAL_CATCHER then
-					local fName = getCurrentField()
 					local petal, fieldTopY = findLowestUncaughtPetal(fName)
 					if petal and petal.Parent then
 						local pp = petal.Position
@@ -1995,7 +2242,7 @@ table.insert(threads, task.spawn(function()
 				end
 			end)
 		end
-		task.wait(0.12)
+		task.wait(0.10)
 	end
 end))
 
@@ -2669,6 +2916,7 @@ local function stopAll()
 	hiveJobActive = false
 	smartCrabActive = false
 	destroyCrabPlatform()
+	if CFG.FREE_CAM then pcall(function() setFreeCam(false) end) end
 	saveCfg()
 	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
 	table.clear(connections)
@@ -2690,4 +2938,4 @@ end
 
 selectTab("roadmap")
 pcall(refreshUI)
-notify("BSS Companion v2.0", "Loaded (F8 toggle UI · F7 toggle 3D)")
+notify("BSS Companion v2.1 Pro", "Loaded (F8 UI · F7 3D · F6 FreeCam)")

@@ -199,6 +199,7 @@ local CFG = {
 	SMART_TOOL = true,
 	PETAL_CATCHER = false,
 	SMART_CATCHER = true,
+	CATCH_LOBS = true,
 	CHASE_BEESMAS_PLANTS = true,
 	SMART_BOSS_DODGE = true,
 	AUTO_STICKER_INBOX = true,
@@ -1357,30 +1358,78 @@ makeSwitch(directorCard, 1, "Smart Auto-Mask (Blue/Red/White field)", function()
 makeSwitch(directorCard, 2, "Combat Attack Mask (Fire/Demon vs Bosses)", function() return CFG.COMBAT_ATTACK_MASK end, function(v) CFG.COMBAT_ATTACK_MASK = v end)
 makeSwitch(directorCard, 3, "Smart Auto-Tool (Restore best tool)", function() return CFG.SMART_TOOL end, function(v) CFG.SMART_TOOL = v end)
 makeSwitch(directorCard, 4, "Play Anomalies (Bamboo/Sunflower/Brambles)", function() return CFG.CHASE_BEESMAS_PLANTS end, function(v) CFG.CHASE_BEESMAS_PLANTS = v end)
-makeSwitch(directorCard, 5, "Smart Catcher (Lobs/Stars/Coconuts/Precise)", function() return CFG.SMART_CATCHER end, function(v) CFG.SMART_CATCHER = v end)
-makeSwitch(directorCard, 6, "Smart Boss & Ant Challenge Dodge", function() return CFG.SMART_BOSS_DODGE end, function(v) CFG.SMART_BOSS_DODGE = v end)
-makeSwitch(directorCard, 7, "Auto-Catch Bloom Petals (100% catch)", function() return CFG.PETAL_CATCHER end, function(v) CFG.PETAL_CATCHER = v end)
-makeSwitch(directorCard, 8, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
-makeSwitch(directorCard, 9, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
-local directorStatusLbl = makeLabel(directorCard, 10, "Director Pro: Mask + AttackMask + Tool + Anomalies + Catcher + Dodge", C.GreenHi, 11)
+makeSwitch(directorCard, 5, "Smart Catcher (Own Stars/Coconuts/Precise)", function() return CFG.SMART_CATCHER end, function(v) CFG.SMART_CATCHER = v end)
+makeSwitch(directorCard, 6, "Auto-Catch Lobs (Own Lobs only)", function() return CFG.CATCH_LOBS end, function(v) CFG.CATCH_LOBS = v end)
+makeSwitch(directorCard, 7, "Smart Boss & Ant Challenge Dodge", function() return CFG.SMART_BOSS_DODGE end, function(v) CFG.SMART_BOSS_DODGE = v end)
+makeSwitch(directorCard, 8, "Auto-Catch Bloom Petals (100% catch)", function() return CFG.PETAL_CATCHER end, function(v) CFG.PETAL_CATCHER = v end)
+makeSwitch(directorCard, 9, "Auto-Claim Sticker Inbox (safe)", function() return CFG.AUTO_STICKER_INBOX end, function(v) CFG.AUTO_STICKER_INBOX = v end)
+makeSwitch(directorCard, 10, "Auto Turn-In Completed Quests", function() return CFG.AUTO_TURNIN_QUESTS end, function(v) CFG.AUTO_TURNIN_QUESTS = v end)
+local directorStatusLbl = makeLabel(directorCard, 11, "Director Pro: Own-Only Catcher + Anomalies + AttackMask + Dodge", C.GreenHi, 11)
+
+-- Ownership & Touch-Fail Blacklist for Lobs / Crosshairs / Disks (prevents chasing OTHER players' Lobs!)
+local ignoredCatchParts = setmetatable({}, { __mode = "k" })
+local catchTouchStarted = setmetatable({}, { __mode = "k" })
+
+-- Track Ball spawn position immediately on ChildAdded: if another player is closer at spawn, ignore it!
+pcall(function()
+	local particles = workspace:FindFirstChild("Particles")
+	if particles then
+		table.insert(connections, particles.ChildAdded:Connect(function(child)
+			if not running then return end
+			if child:IsA("BasePart") and child.Name == "Ball" then
+				task.defer(function()
+					if not child or not child.Parent then return end
+					local myHrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+					if not myHrp then return end
+					local bPos = child.Position
+					local myDist = (bPos - myHrp.Position).Magnitude
+					for _, plr in ipairs(Players:GetPlayers()) do
+						if plr ~= LocalPlayer and plr.Character then
+							local oHrp = plr.Character:FindFirstChild("HumanoidRootPart")
+							if oHrp then
+								local oDist = (bPos - oHrp.Position).Magnitude
+								if oDist < (myDist - 4) then
+									ignoredCatchParts[child] = true
+									return
+								end
+							end
+						end
+					end
+				end)
+			end
+		end))
+	end
+end)
 
 -- Verified WarningDisk Classifier (audited against all 6 MakeWarningDisk callers in BSS client dump)
--- Returns: "hostile" | "combo" | "meteor" | "friendly" | "other"
+-- Returns: "hostile" | "combo_mine" | "combo_other" | "meteor" | "friendly" | "other"
 local function classifyWarningDisk(obj)
 	if not obj or not obj:IsA("BasePart") then return "other" end
-	if obj:FindFirstChild("GuiAttach") then return "combo" end
 	local col = obj.Color
-	-- Blue inner Coconut Combo ring: RGB(2, 78, 255)
-	if col.B > 0.70 and col.R < 0.25 and col.G < 0.50 then return "combo" end
-	-- Dark Green inner Coconut Combo ring: RGB(11, 61, 0)
-	if col.G > 0.15 and col.R < 0.12 and col.B < 0.10 then return "combo" end
-	-- Purple Mythic Meteor Shower: RGB(95, 57, 239)
+	-- Blue inner Coconut Combo ring: RGB(2, 78, 255) -> ONLY spawns when ComboOwner == LocalPlayer!
+	if col.B > 0.70 and col.R < 0.25 and col.G < 0.50 then return "combo_mine" end
+	-- Dark Green inner Coconut Combo ring: RGB(11, 61, 0) -> OTHER player's combo (never chase, never dodge!)
+	if col.G > 0.15 and col.R < 0.12 and col.B < 0.10 then return "combo_other" end
+	-- Purple Mythic Meteor Shower: RGB(95, 57, 239) -> shared catchable
 	if col.B > 0.70 and col.R > 0.25 and col.G < 0.40 then return "meteor" end
 	-- Green Falling Star / Festive Light / Friendly Coconut: RGB(50, 255, 50) / RGB(135, 255, 99)
 	if col.G > col.R + 0.15 and col.G > 0.45 then return "friendly" end
 	-- Bright Red Hostile WarningDisk (Crab Coconut / Hostile Drop)
 	if col.R > 0.65 and col.G < 0.35 and col.B < 0.35 then return "hostile" end
 	return "other"
+end
+
+-- Verified Crosshair ownership check (from LocalTargetPracticeBeam L92625-92634):
+-- Other player's Crosshair = Grey RGB(100,99,92); Own untouched = Brown RGB(144,119,87) or Purple RGB(119,85,255)
+local function isMyUntouchedCrosshair(obj)
+	if not obj or not obj:IsA("BasePart") then return false end
+	local c = obj.Color
+	-- Grey (other player's target): R, G, B nearly equal (~0.39, 0.39, 0.36)
+	if math.abs(c.R - c.G) < 0.04 and math.abs(c.G - c.B) < 0.06 then return false end
+	-- Already activated/shot (Red/Orange: R > 0.68 and G < 0.35)
+	if c.R > 0.65 and c.G < 0.35 and c.B < 0.25 then return false end
+	-- Own Brown (0.56, 0.47, 0.34) or Own Purple Mark (0.47, 0.33, 1.0)
+	return (c.B > 0.75 and c.R > 0.30) or (c.R > 0.45 and c.G > 0.38 and c.R > c.B + 0.12)
 end
 
 -- Beesmas 2026 Play Anomalies Pro (100% Verified against BambooMinigameListener, BrambleAnomalyListener, SunflowerBeamsAnomalyListener)
@@ -1567,21 +1616,22 @@ local function findPriorityCatchTarget(fieldName)
 	end
 
 	for _, obj in ipairs(children) do
-		if obj:IsA("BasePart") then
+		if obj:IsA("BasePart") and not ignoredCatchParts[obj] then
 			local n = obj.Name
-			if n == "Crosshair" and obj.Size.X > 1.5 and obj.Transparency < 0.9 then
+			if n == "Crosshair" and obj.Size.X > 1.5 and obj.Transparency < 0.9 and isMyUntouchedCrosshair(obj) then
 				if inField(obj.Position) then
 					local d = (obj.Position - myPos).Magnitude
 					if d < bestCrossDist then bestCrossDist = d; bestCross = obj end
 				end
-			elseif n == "Ball" and obj.Transparency < 0.85 and obj:FindFirstChild("FrontDecal") then
+			elseif CFG.CATCH_LOBS and n == "Ball" and obj.Transparency < 0.85 and obj:FindFirstChild("FrontDecal") then
 				local p = obj.Position
-				if inField(p) and p.Y >= fieldTopY - 2 and p.Y <= fieldTopY + 22 and hasActiveLobShadow(p) then
+				local dXZ = math.sqrt((p.X - myPos.X) ^ 2 + (p.Z - myPos.Z) ^ 2)
+				if dXZ <= 32 and inField(p) and p.Y >= fieldTopY - 2 and p.Y <= fieldTopY + 18 and hasActiveLobShadow(p) then
 					if p.Y < bestLobY then bestLobY = p.Y; bestLob = obj end
 				end
 			elseif n == "WarningDisk" and obj.Transparency < 0.9 then
 				local kind = classifyWarningDisk(obj)
-				if kind == "combo" and inField(obj.Position) then
+				if kind == "combo_mine" and inField(obj.Position) then
 					local d = (obj.Position - myPos).Magnitude
 					if d < bestComboDist then bestComboDist = d; bestCombo = obj end
 				elseif (kind == "friendly" or kind == "meteor") and inField(obj.Position) then
@@ -1596,10 +1646,10 @@ local function findPriorityCatchTarget(fieldName)
 		end
 	end
 
-	if bestCross then return bestCross.Position, "Precise Target", fieldTopY, true end
-	if bestCombo then return bestCombo.Position, "Coconut Combo", fieldTopY, true end
-	if bestLob then return bestLob.Position, "Lob", fieldTopY, (bestLob.Position.Y <= fieldTopY + 12) end
-	if bestDisk then return bestDisk.Position, bestDiskLabel, fieldTopY, true end
+	if bestCross then return bestCross.Position, "Precise Target", fieldTopY, true, bestCross end
+	if bestCombo then return bestCombo.Position, "Coconut Combo", fieldTopY, true, bestCombo end
+	if bestLob then return bestLob.Position, "Lob", fieldTopY, (bestLob.Position.Y <= fieldTopY + 10), bestLob end
+	if bestDisk then return bestDisk.Position, bestDiskLabel, fieldTopY, true, bestDisk end
 	return nil
 end
 
@@ -2766,15 +2816,29 @@ table.insert(threads, task.spawn(function()
 					end
 				end
 
-				-- 2) Smart Catcher Pro: Precise Crosshair / Beesmas Lobs / Falling Stars & Coconuts
+				-- 2) Smart Catcher Pro: Own Precise Crosshair / Own Coconut Combo / Own Beesmas Lobs (0.3s auto-blacklist!) / Stars & Meteors
 				if CFG.SMART_CATCHER then
-					local cPos, cType, fieldTopY, instantSnap = findPriorityCatchTarget(fName)
+					local cPos, cType, fieldTopY, instantSnap, cObj = findPriorityCatchTarget(fName)
 					if cPos then
 						local distXZ = math.sqrt((cPos.X - hrp.Position.X) ^ 2 + (cPos.Z - hrp.Position.Z) ^ 2)
+						if cObj and cType == "Lob" and distXZ <= 5.0 and cPos.Y <= fieldTopY + 8 then
+							-- Touch-fail guard: if we stood on a Lob for 0.30s and server didn't let us catch it, it belongs to another player -> blacklist!
+							local t0 = catchTouchStarted[cObj]
+							if not t0 then
+								catchTouchStarted[cObj] = os.clock()
+							elseif (os.clock() - t0) >= 0.30 then
+								ignoredCatchParts[cObj] = true
+								catchTouchStarted[cObj] = nil
+								return
+							end
+						end
 						if distXZ > 3.5 then
 							if instantSnap then
 								hrp.AssemblyLinearVelocity = Vector3.zero
 								hrp.CFrame = CFrame.new(cPos.X, fieldTopY + 3.0, cPos.Z)
+								if cObj and cType == "Lob" and not catchTouchStarted[cObj] then
+									catchTouchStarted[cObj] = os.clock()
+								end
 								proCatchCount += 1
 								directorStatusLbl.Text = string.format("Smart Catcher: %s (#%d)", cType, proCatchCount)
 							else
@@ -3545,4 +3609,4 @@ end
 
 selectTab("roadmap")
 pcall(refreshUI)
-notify("BSS Companion v2.4 Pro", "Loaded (AttackMask + AntHover + BlackScreen F7 + AutoMutate + FreeCam F6)")
+notify("BSS Companion v2.4.1 Pro", "Fixed Own-Only Catcher (Ignores Other Players' Lobs, Crosshairs & Combos)")

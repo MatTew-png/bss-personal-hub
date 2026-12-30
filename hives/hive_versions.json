@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-30",
+  "scoring_reference": "tools/hive_combo_solver.py (204 official Hive Combos, exact 5x10 BSS hex parity)",
+  "versions": [
+    {
+      "id": "v1_legacy_4combo",
+      "name": "Legacy 4-Combo Solo Blue (Original HANDOFF)",
+      "stage": "Archive / Baseline",
+      "composition": {
+        "Buoyant": 18, "Tadpole": 10, "Fuzzy": 1, "Music": 4,
+        "Tabby": 1, "Diamond": 1, "Bear": 1, "Gummy": 1, "Festive": 1,
+        "Basic": 1, "Bumble": 1, "Cool": 1, "Bucko": 1, "Bubble": 1,
+        "Ninja": 1, "Bomber": 1, "Commander": 1, "Looker": 1, "Shocked": 1, "Stubborn": 1
+      },
+      "combos": ["Floating Wish", "Hyper Pop", "Frog's Farewell", "Blunter Gatherers"],
+      "notes": "Original 4-combo blueprint before running 204-combo solver."
+    },
+    {
+      "id": "v2_bsstools_7combo",
+      "name": "bss-tools.com 7-Combo Blue Hive (Benchmark)",
+      "stage": "Lv.15-18 Solo / Small Server",
+      "solver_net_score": 83.75,
+      "solver_raw_score": 124.75,
+      "extra_bee_cost": -41.0,
+      "composition": {
+        "Buoyant": 14, "Tadpole": 9, "Diamond": 4, "Music": 4,
+        "Bumble": 2, "Stubborn": 2, "Bear": 1, "Festive": 1, "Gummy": 1,
+        "Puppy": 1, "Tabby": 1, "Fuzzy": 1, "Shy": 1, "Bubble": 1,
+        "Bucko": 1, "Frosty": 1, "Shocked": 1, "Bomber": 1, "Cool": 1,
+        "Looker": 1, "Basic": 1
+      },
+      "combos": [
+        "The Pluckers",
+        "Frog's Farewell",
+        "Crystal Snowballs",
+        "Emboldening Song",
+        "Hyper Pop",
+        "Bloat Buddies",
+        "Furry Friends"
+      ],
+      "bonuses_summary": "+55% Capacity, +40% Bubble Pollen, +10% Blue Pollen, +10% Bomb Pollen, +10% Convert Rate, +10% Event Pollen",
+      "tradeoffs": "Uses Shy + Bomber; Frog's Farewell locks Gather Amount mutation on 3 Tadpoles (losing BMS)."
+    },
+    {
+      "id": "v3_atlas_guide_stages",
+      "name": "Proper Blue Hive Guide (Atlas) — Stage 1 & Stage 3",
+      "stage": "Stage 1 (Lategame) -> Stage 3 (24/7 Macro x75+ Blessing)",
+      "stage1_ratio": { "Buoyant": 17, "Tadpole": 11 },
+      "stage2_blessing_boost_ratio": { "Buoyant": 25, "Tadpole": 9 },
+      "stage3_honeymaking_diamond_comp": { "Buoyant": 16, "Tadpole": 7, "Diamond": 10 },
+      "honeyday_4x_upkeep": { "Buoyant": 17, "Tadpole": 6, "Diamond": 15 },
+      "notes": "From showmedawayy_'s Atlas Blue Hive Guide (Jan 2026). Highest ceiling at x75-100 Blessing + 24/7 blue macro servers."
+    },
+    {
+      "id": "v4_solver_8combo_winner",
+      "name": "Solver Winner #1 — Exact 5x10 8-Combo Blue Hive",
+      "stage": "Lv.15-19 Optimal Solo/Macro Blue",
+      "solver_net_score": 114.75,
+      "solver_raw_score": 155.75,
+      "extra_bee_cost": -41.0,
+      "slots_used_by_combos": 25,
+      "free_slots_for_mythics": 25,
+      "bonuses_summary": "+65% Capacity, +30% Blue Pollen, x1.20 Convert Rate at Hive + 10% Convert Rate, +20% Bubble Pollen (+2 Melody Bubbles), +10% Event Pollen, +10% Bomb Pollen; preserves BMS on 8-9 Tadpoles",
+      "exact_combo_placements": [
+        {
+          "name": "Crystal Snowballs",
+          "mutation": "Convert Rate",
+          "slots": [[1, 1, "Diamond"], [1, 2, "Diamond"], [2, 1, "Frosty"]]
+        },
+        {
+          "name": "Puddle Buddies",
+          "mutation": null,
+          "slots": [[1, 3, "Bumble"], [2, 2, "Bubble"], [3, 2, "Tadpole"], [4, 1, "Cool"]]
+        },
+        {
+          "name": "Unexpected Surprise",
+          "mutation": "Critical Chance",
+          "slots": [[1, 4, "Shy"], [2, 3, "Buoyant"], [3, 4, "Shocked"]]
+        },
+        {
+          "name": "Furry Friends",
+          "mutation": null,
+          "slots": [[1, 5, "Tabby"], [2, 4, "Bear"], [3, 5, "Puppy"]]
+        },
+        {
+          "name": "Hyper Pop",
+          "mutation": "Energy",
+          "slots": [[1, 6, "Tadpole"], [1, 7, "Stubborn"], [2, 5, "Music"]]
+        },
+        {
+          "name": "Emboldening Song",
+          "mutation": null,
+          "slots": [[1, 8, "Buoyant"], [1, 9, "Bumble"], [2, 7, "Music"]]
+        },
+        {
+          "name": "Hive Hustle",
+          "mutation": "Convert Rate",
+          "slots": [[1, 10, "Honey"], [2, 9, "Festive"], [2, 10, "Basic"]]
+        },
+        {
+          "name": "Rest Azured",
+          "mutation": "Gather Amount",
+          "slots": [[3, 6, "Ninja"], [3, 7, "Diamond"], [3, 8, "Exhausted"]]
+        }
+      ],
+      "recommended_fill_for_remaining_25_slots": {
+        "Buoyant": 14,
+        "Tadpole": 7,
+        "Music": 2,
+        "Fuzzy": 1,
+        "Gummy": 1
+      }
+    },
+    {
+      "id": "v5_solver_zero_mutation_5combo",
+      "name": "Solver Winner #2 — Zero-Mutation-Lock 5-Combo Blue",
+      "stage": "Early-to-Mid 50 Bees (Zero Bitterberry Lock)",
+      "solver_net_score": 70.5,
+      "solver_raw_score": 100.5,
+      "extra_bee_cost": -30.0,
+      "slots_used_by_combos": 15,
+      "free_slots_for_mythics": 35,
+      "exact_combo_placements": [
+        { "name": "Bloat Buddies", "slots": [[1, 1, "Shocked"], [2, 1, "Bumble"], [3, 2, "Bubble"]] },
+        { "name": "Chubby Cheeks", "slots": [[1, 3, "Bumble"], [2, 2, "Bumble"], [3, 3, "Bumble"]] },
+        { "name": "Furry Friends", "slots": [[1, 4, "Tabby"], [2, 3, "Bear"], [3, 4, "Puppy"]] },
+        { "name": "Blue Team Go!", "slots": [[1, 5, "Bucko"], [2, 5, "Bumble"], [3, 5, "Cool"]] },
+        { "name": "Emboldening Song", "slots": [[1, 7, "Buoyant"], [1, 8, "Bumble"], [2, 6, "Music"]] }
+      ]
+    }
+  ]
+}

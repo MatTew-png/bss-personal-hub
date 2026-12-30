@@ -192,18 +192,18 @@ local CFG = {
 	AUTO_BLENDER = false,
 	BLENDER_RECIPE = "AUTO (Diamond Mask)",
 	BLENDER_COUNT = 10,
-	-- Badges & Smart Director
+	-- Badges & Smart Director (Atlas v1.3 compatible: Atlas owns farm mask/tool/quests; Companion fills combat/anomalies/catcher gaps)
 	AUTO_BADGES = true,
-	SMART_MASK = true,
+	SMART_MASK = false,
 	COMBAT_ATTACK_MASK = true,
-	SMART_TOOL = true,
+	SMART_TOOL = false,
 	PETAL_CATCHER = false,
 	SMART_CATCHER = true,
 	CATCH_LOBS = true,
 	CHASE_BEESMAS_PLANTS = true,
 	SMART_BOSS_DODGE = true,
 	AUTO_STICKER_INBOX = true,
-	AUTO_TURNIN_QUESTS = true,
+	AUTO_TURNIN_QUESTS = false,
 	-- Movement
 	SPEED_ON = false,
 	WALK_SPEED = 40,
@@ -211,6 +211,11 @@ local CFG = {
 	JUMP_POWER = 75,
 	INF_JUMP = false,
 	FREE_CAM = false,
+	-- Discord Webhook Report (Atlas v1.3 companion)
+	WEBHOOK_ENABLED = false,
+	WEBHOOK_URL = "",
+	WEBHOOK_INTERVAL = 10,
+	WEBHOOK_PING_ID = "",
 }
 
 local CFG_FILE = "bss_companion_v2_" .. tostring(LocalPlayer.UserId) .. ".json"
@@ -1687,6 +1692,371 @@ end)
 makeActionBtn(hudOptCard, 2, "Reset Session & Honey/hr", C.CardAlt, function()
 	sessionStartTime = os.clock()
 	sessionStartHoney = getCoreVal("Honey")
+end)
+
+-- Custom Discord Webhook Report Card (All-In-One: Economy, Balloon, Nectars, Planters, Mats, Drives, Blender, Stickers, Beequips, Quests, Console, Live Chart)
+local webhookCard = makeCard(hudL, 2, "Discord Webhook Report (Full)")
+local webhookStatusLbl = nil
+local lastWebhookAt = 0
+local webhookHistory = {} -- rolling samples for live Honey/hr chart
+
+local function urlEncode(str)
+	return (tostring(str):gsub("[^%w%-_%.~]", function(c)
+		return string.format("%%%02X", string.byte(c))
+	end))
+end
+
+local function makeTextInput(parent, order, placeholder, getVal, setVal)
+	local box = make("TextBox", {
+		LayoutOrder = order,
+		Size = UDim2.new(1, 0, 0, 28),
+		BackgroundColor3 = C.CardAlt,
+		TextColor3 = C.Text,
+		PlaceholderColor3 = C.Muted,
+		PlaceholderText = placeholder,
+		Text = tostring(getVal() or ""),
+		ClearTextOnFocus = false,
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, parent)
+	make("UICorner", { CornerRadius = UDim.new(0, 6) }, box)
+	make("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, box)
+	table.insert(connections, box.FocusLost:Connect(function()
+		setVal(box.Text)
+		saveCfg()
+	end))
+	return box
+end
+
+local function getLiveBalloonText()
+	local txt = "None"
+	pcall(function()
+		local balloons = workspace:FindFirstChild("Balloons")
+		local hiveB = balloons and balloons:FindFirstChild("HiveBalloons")
+		if not hiveB then return end
+		for _, b in ipairs(hiveB:GetChildren()) do
+			local gui = b:FindFirstChild("BalloonBody") and b.BalloonBody:FindFirstChild("GuiAttach")
+			local lbl = gui and gui:FindFirstChild("Gui") and gui.Gui:FindFirstChild("Bar") and gui.Gui.Bar:FindFirstChild("TextLabel")
+			if lbl and lbl:IsA("TextLabel") and #lbl.Text > 0 then
+				txt = lbl.Text
+				break
+			end
+		end
+	end)
+	return txt
+end
+
+local function getLiveNectarsText()
+	local order = { "Comforting", "Motivating", "Satisfying", "Refreshing", "Invigorating" }
+	local out = {}
+	pcall(function()
+		local buffs = LocalPlayer.PlayerGui:FindFirstChild("ScreenGui")
+		if not buffs then return end
+		local found = {}
+		for _, d in ipairs(buffs:GetDescendants()) do
+			if d:IsA("ImageLabel") or d:IsA("Frame") then
+				local n = tostring(d.Name)
+				for _, k in ipairs(order) do
+					if string.find(n, k, 1, true) and string.find(n, "Nectar", 1, true) then
+						local bar = d:FindFirstChild("Bar")
+						local pct = (bar and bar:IsA("GuiObject")) and math.floor(math.clamp(bar.Size.Y.Scale, 0, 1) * 100 + 0.5) or nil
+						if pct then found[k] = pct end
+					end
+				end
+			end
+		end
+		for _, k in ipairs(order) do
+			table.insert(out, string.format("%s: `%s`", string.sub(k, 1, 4), found[k] and (tostring(found[k]) .. "%") or "0%"))
+		end
+	end)
+	if #out == 0 then return "Unavailable" end
+	return table.concat(out, " · ")
+end
+
+local function getLivePlantersText()
+	local lines = {}
+	pcall(function()
+		local lpMod = ReplicatedStorage:FindFirstChild("LocalPlanters")
+		if lpMod and type(debug) == "table" and type(debug.getupvalue) == "function" then
+			local okR, fn = pcall(require, lpMod)
+			if okR and type(fn) == "function" then
+				local okU, tbl = pcall(debug.getupvalue, fn, 1)
+				if okU and type(tbl) == "table" then
+					for _, p in pairs(tbl) do
+						if type(p) == "table" and p.Type then
+							local pct = math.floor(math.clamp(tonumber(p.GrowthPercent) or 0, 0, 1) * 100 + 0.5)
+							table.insert(lines, string.format("• %s (`%d%%`)", tostring(p.Type), pct))
+						end
+					end
+				end
+			end
+		end
+	end)
+	if #lines == 0 then return "No active planters detected" end
+	return table.concat(lines, "\n")
+end
+
+local function sendDiscordWebhook(isTest, disconnectReason)
+	local url = tostring(CFG.WEBHOOK_URL or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if url == "" or (not string.find(url, "^https://discord%.com/api/webhooks/") and not string.find(url, "^https://discordapp%.com/api/webhooks/")) then
+		if webhookStatusLbl then webhookStatusLbl.Text = "Webhook: Paste valid Discord Webhook URL first" end
+		if isTest then notify("Webhook Error", "Please paste a valid Discord Webhook URL first") end
+		return false
+	end
+
+	local reqFn = (type(request) == "function" and request)
+		or (type(http_request) == "function" and http_request)
+		or (type(syn) == "table" and syn.request)
+	if not reqFn then
+		if webhookStatusLbl then webhookStatusLbl.Text = "Webhook: Executor missing request() function" end
+		if isTest then notify("Webhook Error", "Executor does not support HTTP request()") end
+		return false
+	end
+
+	local okBuild, payloadStr = pcall(function()
+		local HttpService = game:GetService("HttpService")
+		local stats = getStats()
+		local honey = getCoreVal("Honey")
+		local pollen = getCoreVal("Pollen")
+		local cap = math.max(1, getCoreVal("Capacity"))
+		local pct = math.floor(math.clamp(pollen / cap, 0, 1) * 100 + 0.5)
+		local elapsed = math.max(1, os.clock() - sessionStartTime)
+		local earned = math.max(0, honey - sessionStartHoney)
+		local honeyPerHr = earned / (elapsed / 3600)
+		local fieldName = getCurrentField()
+		local cells = stats and getHiveCells(stats) or {}
+		local ssaCount = stats and getGiftedSSAInfo(stats) or 0
+		local eqAcc = (stats and type(stats.EquippedAccessories) == "table") and stats.EquippedAccessories or {}
+		local maskName = tostring(eqAcc.Hat or "None")
+		local toolName = tostring((stats and stats.EquippedCollector) or "None")
+		local bagName = tostring(eqAcc.Container or "None")
+		local beltName = tostring(eqAcc.Belt or "None")
+
+		-- Record rolling history for live QuickChart graph
+		table.insert(webhookHistory, { t = os.date("%H:%M"), rateM = math.floor((honeyPerHr / 1e6) * 10 + 0.5) / 10, bag = pct })
+		if #webhookHistory > 16 then table.remove(webhookHistory, 1) end
+
+		local labels, rates, bags = {}, {}, {}
+		for _, pt in ipairs(webhookHistory) do
+			table.insert(labels, pt.t)
+			table.insert(rates, pt.rateM)
+			table.insert(bags, pt.bag)
+		end
+		local chartCfg = HttpService:JSONEncode({
+			type = "line",
+			data = {
+				labels = labels,
+				datasets = {
+					{ label = "Honey/hr (M)", data = rates, borderColor = "#f59e0b", backgroundColor = "rgba(245,158,11,0.18)", fill = true, tension = 0.35, yAxisID = "y" },
+					{ label = "Bag %", data = bags, borderColor = "#38bdf8", fill = false, tension = 0.35, yAxisID = "y1" },
+				},
+			},
+			options = {
+				plugins = { legend = { labels = { color = "#e2e8f0" } } },
+				scales = {
+					x = { ticks = { color = "#94a3b8" }, grid = { color = "rgba(148,163,184,0.12)" } },
+					y = { position = "left", ticks = { color = "#fbbf24" }, grid = { color = "rgba(148,163,184,0.12)" } },
+					y1 = { position = "right", min = 0, max = 100, ticks = { color = "#38bdf8" }, grid = { drawOnChartArea = false } },
+				},
+			},
+		})
+		local chartUrl = "https://quickchart.io/chart?w=640&h=240&bkg=%23111827&v=4&c=" .. urlEncode(chartCfg)
+
+		-- Materials & Drives
+		local dEgg = stats and getEggCount(stats, "Diamond") or 0
+		local bExt = stats and getEggCount(stats, "BlueExtract") or 0
+		local rExt = stats and getEggCount(stats, "RedExtract") or 0
+		local oil = stats and getEggCount(stats, "Oil") or 0
+		local enz = stats and getEggCount(stats, "Enzymes") or 0
+		local glue = stats and getEggCount(stats, "Glue") or 0
+		local glit = stats and getEggCount(stats, "Glitter") or 0
+		local trop = stats and getEggCount(stats, "TropicalDrink") or 0
+		local stin = stats and getEggCount(stats, "Stinger") or 0
+		local gum = stats and getEggCount(stats, "Gumdrops") or 0
+		local tick = stats and getEggCount(stats, "Ticket") or 0
+		local sj = stats and getEggCount(stats, "StarJelly") or 0
+		local gbb = stats and getEggCount(stats, "GingerbreadBear") or 0
+		local snow = stats and getEggCount(stats, "Snowflake") or 0
+
+		local wDrv = stats and getEggCount(stats, "WhiteDrive") or 0
+		local rDrv = stats and getEggCount(stats, "RedDrive") or 0
+		local bDrv = stats and getEggCount(stats, "BlueDrive") or 0
+		local gDrv = stats and getEggCount(stats, "GlitchedDrive") or 0
+
+		-- Blender
+		local blenderTxt = "Idle"
+		if stats and type(stats.BlenderState) == "table" and stats.BlenderState.Recipe then
+			blenderTxt = string.format("%s (x%d)", tostring(stats.BlenderState.Recipe), tonumber(stats.BlenderState.Count) or 0)
+		end
+
+		-- Stickers & Beequips
+		local stkBook, stkInbox, stkStack = 0, 0, 0
+		if stats and type(stats.Stickers) == "table" then
+			if type(stats.Stickers.Book) == "table" then for _ in pairs(stats.Stickers.Book) do stkBook += 1 end end
+			if type(stats.Stickers.Inbox) == "table" then stkInbox = #stats.Stickers.Inbox end
+			if type(stats.Stickers.Stack) == "table" then for _ in pairs(stats.Stickers.Stack) do stkStack += 1 end end
+		end
+		local bqEq, bqCase, bqStore = 0, 0, 0
+		if stats and type(stats.Beequips) == "table" then
+			if type(stats.Beequips.Case) == "table" then
+				for _, e in ipairs(stats.Beequips.Case) do
+					if type(e) == "table" then
+						bqCase += 1
+						if e.Bee then bqEq += 1 end
+					end
+				end
+			end
+			if type(stats.Beequips.Storage) == "table" then bqStore = #stats.Beequips.Storage end
+		end
+
+		-- Quests
+		local activeQ, readyQ = 0, 0
+		if stats and type(stats.Quests) == "table" and type(stats.Quests.Active) == "table" then
+			activeQ = #stats.Quests.Active
+			for _, q in ipairs(stats.Quests.Active) do
+				pcall(function()
+					local qName = type(q) == "table" and q.Name or tostring(q)
+					if QuestsMod and type(QuestsMod.Progress) == "function" then
+						local prog = QuestsMod:Progress(qName, stats)
+						if type(prog) == "table" and #prog > 0 then
+							local allDone = true
+							for _, t in ipairs(prog) do
+								if type(t) ~= "table" or (tonumber(t[1]) or 0) < 1 then allDone = false; break end
+							end
+							if allDone then readyQ += 1 end
+						end
+					end
+				end)
+			end
+		end
+
+		-- Console tail (last 3 lines)
+		local logTail = "No recent logs"
+		if type(liveLogLines) == "table" and #liveLogLines > 0 then
+			local slice = {}
+			for i = math.max(1, #liveLogLines - 2), #liveLogLines do
+				local ln = tostring(liveLogLines[i])
+				if #ln > 95 then ln = string.sub(ln, 1, 92) .. "..." end
+				table.insert(slice, ln)
+			end
+			logTail = "```\n" .. table.concat(slice, "\n") .. "\n```"
+		end
+
+		local title = disconnectReason and ("Disconnected: " .. tostring(disconnectReason))
+			or (isTest and "BSS Companion — Full Test Report" or "BSS Companion — Full Interval Report")
+		local color = disconnectReason and 15548997 or (isTest and 5793266 or 3447003)
+
+		local pingId = tostring(CFG.WEBHOOK_PING_ID or ""):gsub("%D+", "")
+		local content = (disconnectReason and pingId ~= "") and ("<@" .. pingId .. "> Game disconnected!") or nil
+
+		local body = {
+			username = "BSS Companion Pro (Atlas v1.3)",
+			content = content,
+			embeds = {
+				{
+					title = title,
+					description = string.format("**Account:** `%s` · **Field:** `%s` · **Session:** `%s`", LocalPlayer.Name, fieldName, fmtDuration(elapsed)),
+					color = color,
+					fields = {
+						{
+							name = "Economy & Balloon",
+							value = string.format("Honey: **%s**\nEarned: **+%s** (`%s/hr`)\nBag: **%s / %s (%d%%)**\nBalloon: `%s`", fmtNum(honey), fmtNum(earned), fmtNum(honeyPerHr), fmtNum(pollen), fmtNum(cap), pct, getLiveBalloonText()),
+							inline = true,
+						},
+						{
+							name = "Hive & Gear",
+							value = string.format("Bees: **%d / 50** · SSA: **%d / 40**\nMask: **%s**\nTool: **%s**\nBag/Belt: `%s` · `%s`", #cells, ssaCount, maskName, toolName, bagName, beltName),
+							inline = true,
+						},
+						{
+							name = "Nectars",
+							value = getLiveNectarsText(),
+							inline = false,
+						},
+						{
+							name = "Active Planters",
+							value = getLivePlantersText(),
+							inline = true,
+						},
+						{
+							name = "Drives & Blender",
+							value = string.format("W:`%d` R:`%d` B:`%d` G:`%d`\nBlender: `%s`", wDrv, rDrv, bDrv, gDrv, blenderTxt),
+							inline = true,
+						},
+						{
+							name = "Diamond Mask Progress",
+							value = string.format("Honey: `%s / 5B` · Diamond Eggs: `%d / 5`\nBlue Extract: `%d / 250` · Oil: `%d / 150` · Glitter: `%d / 100`", fmtNum(honey), dEgg, bExt, oil, glit),
+							inline = false,
+						},
+						{
+							name = "Key Inventory Items",
+							value = string.format("Tickets: `%d` · Star Jelly: `%d` · Red Ext: `%d` · Enzymes: `%d`\nGlue: `%d` · Trop Drink: `%d` · Stingers: `%d` · Gumdrops: `%d`\nGingerbread: `%d` · Snowflakes: `%d`", tick, sj, rExt, enz, glue, trop, stin, gum, gbb, snow),
+							inline = false,
+						},
+						{
+							name = "Quests, Stickers & Beequips",
+							value = string.format("Quests: **%d active** (**%d ready**) · Stickers: `%d book / %d inbox / %d stack`\nBeequips: `%d/%d equipped (%d storage)` · Director: `%s`", activeQ, readyQ, stkBook, stkInbox, stkStack, bqEq, bqCase, bqStore, directorStatusLbl and directorStatusLbl.Text or "Active"),
+							inline = false,
+						},
+						{
+							name = "Recent Console Log",
+							value = logTail,
+							inline = false,
+						},
+					},
+					image = { url = chartUrl },
+					footer = { text = "BSS Companion v2.4.4 Pro · Atlas v1.3 Mode" },
+					timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+				},
+			},
+		}
+		return HttpService:JSONEncode(body)
+	end)
+
+	if not okBuild then
+		if webhookStatusLbl then webhookStatusLbl.Text = "Webhook build error: " .. tostring(payloadStr) end
+		return false
+	end
+
+	local okReq, res = pcall(reqFn, {
+		Url = url,
+		Method = "POST",
+		Headers = { ["Content-Type"] = "application/json" },
+		Body = payloadStr,
+	})
+	local code = (okReq and type(res) == "table") and (res.StatusCode or res.Status or 0) or 0
+	if okReq and (code == 200 or code == 204) then
+		lastWebhookAt = os.clock()
+		if webhookStatusLbl then webhookStatusLbl.Text = string.format("Webhook: Sent OK (%d) at %s", code, os.date("%H:%M:%S")) end
+		if isTest then notify("Webhook Sent!", "Discord full report delivered (" .. tostring(code) .. ")") end
+		return true
+	else
+		local errTxt = okReq and ("HTTP " .. tostring(code)) or tostring(res)
+		if webhookStatusLbl then webhookStatusLbl.Text = "Webhook failed: " .. errTxt end
+		if isTest then notify("Webhook Failed", errTxt) end
+		return false
+	end
+end
+
+makeSwitch(webhookCard, 1, "Enable Discord Webhook", function() return CFG.WEBHOOK_ENABLED end, function(v) CFG.WEBHOOK_ENABLED = v end)
+makeTextInput(webhookCard, 2, "https://discord.com/api/webhooks/...", function() return CFG.WEBHOOK_URL end, function(v) CFG.WEBHOOK_URL = v end)
+makeStepper(webhookCard, 3, "Interval", " min", 1, 60, 1, function() return CFG.WEBHOOK_INTERVAL end, function(v) CFG.WEBHOOK_INTERVAL = v end)
+makeTextInput(webhookCard, 4, "Discord User ID for Disconnect Ping (optional)", function() return CFG.WEBHOOK_PING_ID end, function(v) CFG.WEBHOOK_PING_ID = v end)
+makeActionBtn(webhookCard, 5, "Send Test Report Now", C.Accent, function()
+	task.spawn(function() sendDiscordWebhook(true, nil) end)
+end)
+webhookStatusLbl = makeLabel(webhookCard, 6, "Webhook: Ready (paste URL & click Send Test)", C.Muted, 11)
+
+pcall(function()
+	local GuiService = game:GetService("GuiService")
+	table.insert(connections, GuiService.ErrorMessageChanged:Connect(function()
+		local errMsg = GuiService:GetErrorMessage()
+		if CFG.WEBHOOK_ENABLED and type(errMsg) == "string" and #errMsg > 0 then
+			task.spawn(function() sendDiscordWebhook(false, errMsg) end)
+		end
+	end))
 end)
 
 local perfCard = makeCard(hudR, 1, "Performance & AFK Black Screen")
@@ -3346,6 +3716,10 @@ table.insert(threads, task.spawn(function()
 			lastDumpAt = os.clock()
 			task.spawn(function() dumpLiveSnapshot(false) end)
 		end
+		if CFG.WEBHOOK_ENABLED and (os.clock() - lastWebhookAt) >= (math.max(1, tonumber(CFG.WEBHOOK_INTERVAL) or 10) * 60) then
+			lastWebhookAt = os.clock()
+			task.spawn(function() sendDiscordWebhook(false, nil) end)
+		end
 
 		if CFG.HIDE_OTHER_BEES then
 			pcall(function()
@@ -3609,4 +3983,4 @@ end
 
 selectTab("roadmap")
 pcall(refreshUI)
-notify("BSS Companion v2.4.1 Pro", "Fixed Own-Only Catcher (Ignores Other Players' Lobs, Crosshairs & Combos)")
+notify("BSS Companion v2.4.4 Pro", "Atlas v1.3 Mode + Full Discord Webhook Report & Live Chart Ready")

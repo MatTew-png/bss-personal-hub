@@ -1,4 +1,4 @@
--- Personal All-in-One BSS Loader (Atlas BSS + BSS Companion v2.0)
+-- Personal All-in-One BSS Loader (Atlas BSS v1.3.0 + BSS Companion v2.4.2 Pro)
 -- Permanent loadstring — auto-fetches latest commit SHA of your personal repo!
 -- Usage:
 --   loadstring(game:HttpGet("https://raw.githubusercontent.com/MatTew-png/bss-personal-hub/main/dist/loader.lua"))()
@@ -17,8 +17,9 @@ end
 local REPO = "MatTew-png/bss-personal-hub"
 local COMPANION_FILE = "dist/BSSCompanion.lua"
 local ATLAS_SOURCES = {
-	{ name = "upstream", url = "https://raw.githubusercontent.com/Chris12089/atlasbss/main/script.lua" },
-	{ name = "fork-backup", url = "https://raw.githubusercontent.com/MatTew-png/atlasbss/main/script.lua" },
+	{ name = "v1.3.0-upstream", url = "https://github.com/Chris12089/atlasbss/releases/download/v1.3.0/script.luau" },
+	{ name = "v1.0-upstream-fallback", url = "https://raw.githubusercontent.com/Chris12089/atlasbss/main/script.lua" },
+	{ name = "v1.0-fork-backup", url = "https://raw.githubusercontent.com/MatTew-png/atlasbss/main/script.lua" },
 }
 
 -- 0) Auto-provision optimal Atlas BSS preset ("auto_max") on first run BEFORE Atlas loads
@@ -52,6 +53,7 @@ pcall(function()
 			precise_mark = true,
 			convert_honey = true,
 			convert_honey_at = 98,
+			convert_balloon_at = 48,
 			convert_default_mask = "Bubble Mask",
 			convert_instant = true,
 			convert_allowed_instants = { ["Honey Wreath"] = true },
@@ -60,6 +62,9 @@ pcall(function()
 			badges_claim = true,
 			sprouts_enabled = true,
 			puffs_enabled = true,
+			puffs_min_lvl = 1,
+			puffs_max_lvl = 15,
+			puffs_min_rarity = "Common",
 			-- Quests (ALL 13 NPCs + Event/Beesmas Quests)
 			quest_enabled = true,
 			quest_claim = {
@@ -142,10 +147,11 @@ pcall(function()
 			},
 			boosters_min = 1,
 			boosters_wanted = 1,
-			-- Planters (Nectar Blue — strictly avoid Field Degradation)
+			-- Planters (Nectar Blue — strictly avoid Field Degradation & never plant in Pine Tree Forest)
 			planters_enabled = true,
 			planters_method = "Nectar",
 			planters_nectar_preset = "Blue",
+			planters_nectar_fields_bl = { ["Pine Tree Forest"] = true },
 			planters_nectar_ignore_field_degradation = false,
 			planters_nectar_comforting = true,
 			planters_nectar_motivating = true,
